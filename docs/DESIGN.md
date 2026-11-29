@@ -28,9 +28,9 @@ Views → ViewModels → Services / Persistence → Models
 
 | Layer | Responsibility |
 |---|---|
-| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011) and the rest countdown (`RestTimer`, ADR-018) |
+| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018) and the custom exercise rules (`ExerciseCatalogue`, ADR-019) |
 | Services | Rep counting, rest alerts |
-| Persistence | Saving and loading workouts behind a protocol |
+| Persistence | Saving and loading workouts and custom exercises behind protocols |
 | ViewModels | Screen state, input validation, service calls; input parsing is in `SetInput` and history rules in `WorkoutHistory` (ADR-011) |
 | Views | Layout and display; forward user actions to the ViewModel |
 
@@ -162,7 +162,7 @@ Workout                              one gym visit
 - `weightLb` of 0 means bodyweight.
 - `Workout.endedAt` is nil while the workout is in progress. `isActive` and `totalSets` are computed. `duration(now:)` takes the current time as a parameter so it can be tested.
 - Workouts, logged exercises and sets use UUIDs generated once at creation. Only catalogue exercises need stable IDs (ADR-006).
-- Not included yet: recording IDs, rep metrics, custom exercises. Each will be added as an optional field or a separate feature when needed.
+- Not included yet: recording IDs, rep metrics. Each will be added as an optional field or a separate feature when needed.
 
 **Alternatives:**
 - Store only `exerciseID` in a `LoggedExercise`: smaller, but every view would need the catalogue to show a name.
@@ -278,6 +278,27 @@ struct RepEvent: Sendable {
 
 **Consequences:** The ViewModel takes one more dependency. While the phone is locked, iOS mirrors the notification to a paired Watch with no Watch code.
 
+#### ADR-019: Custom exercises
+
+**Status:** Accepted (models, storage and rules built; not used by the app yet)
+
+**Context:** Saved sets refer to an exercise by ID (ADR-006) and keep a copy of it (ADR-007), so a custom exercise's ID and saved format can't change once released.
+
+**Decision:**
+- IDs are `"custom-"` plus a lowercased UUID, created once when the user saves the exercise and never changed. The prefix is only a label and code never parses it: an exercise is custom if it is in the custom list. Built-in IDs never start with `custom-`.
+- `CustomExercise` holds an `ExerciseType` and `isArchived`; `ExerciseType` is unchanged. Archiving only hides an exercise from the picker, and restoring keeps its ID. There is no hard delete, and built-ins can't be renamed or archived.
+- Storage is `ExerciseStorage`, with `FileExerciseStorage` (`exercises.json` in Application Support) and `InMemoryExerciseStorage`, under the ADR-008 rules. The file holds `formatVersion` (1) and `customExercises`, in creation order; built-ins are never written. `workouts.json` is unchanged.
+- The two files fail independently, each with its own saving-off state and error. If the custom exercises can't be read, history and built-ins still work.
+- A new exercise is saved before it can be added to a workout. A failed save is undone in memory and shown as an error.
+- `ExerciseCatalogue`, a pure value type in `WorkoutCore`, holds the rules. Names are trimmed, each run of whitespace becomes one space, and an empty name is rejected; capitals are kept as typed. Duplicates are compared with `lowercased()`, which ignores the device language, against built-in, active and archived exercises, skipping the one being renamed. Accents count as different.
+- Names are checked on create and rename only, never on load or restore, so a new built-in can't make saved data invalid. A name used only by an archived exercise is a separate error, so the UI can offer to restore it.
+- A rename changes the catalogue only. Copies in workouts keep the old name, the workout in progress included.
+- Per-exercise settings and models are found by `ExerciseType.id`, never by name, and every lookup handles an ID with none.
+
+**Alternatives:** IDs made from names (can clash with later built-ins and stop matching after a rename); a field in `workouts.json` (an older build would erase it on its next save); `isArchived` on `ExerciseType` (copied into history, where it goes out of date).
+
+**Consequences:** A freed name can appear in history under two IDs. A rename that changes the movement can't be detected and mixes two movements under one ID.
+
 ADR-012 to 017 are proposed; see [ROADMAP.md](ROADMAP.md).
 
 ## 4. Testing
@@ -302,5 +323,6 @@ ADR-012 to 017 are proposed; see [ROADMAP.md](ROADMAP.md).
 8. Edit saved sets
 9. Device testing and TestFlight
 10. Rest timer (ADR-018)
+11. Custom exercises (ADR-019): models, storage and catalogue rules first, then the app
 
 V0.2 (Apple Watch): watchOS app, workout session and motion recording, file transfer, replay counter, rep detection, live rep events on the iPhone, range-of-motion validation.
