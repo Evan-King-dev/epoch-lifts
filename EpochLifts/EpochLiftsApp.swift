@@ -5,11 +5,12 @@ import WorkoutCore
 /// created and wired together.
 @main struct EpochLiftsApp: App {
     @State private var viewModel = EpochLiftsApp.makeWorkoutViewModel()
+    @State private var exerciseCatalogue = EpochLiftsApp.makeExerciseCatalogueViewModel()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
-            WorkoutListView(viewModel: viewModel)
+            WorkoutListView(viewModel: viewModel, exerciseCatalogue: exerciseCatalogue)
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
@@ -18,11 +19,12 @@ import WorkoutCore
         }
     }
 
-    /// The folder that holds `workouts.json` on the device: Application Support, which the
-    /// Files app never shows (ADR-008). Changing it would hide existing history.
+    /// The folder that holds `workouts.json` and `exercises.json` on the device: Application
+    /// Support, which the Files app never shows (ADR-008). Changing it would hide existing
+    /// history and custom exercises.
     static let defaultStorageFolder: URL = .applicationSupportDirectory
 
-    /// Builds the ViewModel with file storage, manual rep counting and notification rest
+    /// Builds the workout ViewModel with file storage, manual rep counting and notification rest
     /// alerts (ADR-008, ADR-009, ADR-018).
     ///
     /// - Parameter storageFolder: The folder that holds `workouts.json`. Tests pass a
@@ -36,5 +38,17 @@ import WorkoutCore
             repCounter: ManualRepCounter(),
             restAlert: NotificationRestAlert()
         )
+    }
+
+    /// Builds the exercise catalogue ViewModel with file storage (ADR-019).
+    ///
+    /// - Parameter storageFolder: The folder that holds `exercises.json`. Tests pass a
+    ///   temporary folder. Changing the folder or the file name would hide existing custom
+    ///   exercises.
+    static func makeExerciseCatalogueViewModel(
+        storageFolder: URL = EpochLiftsApp.defaultStorageFolder
+    ) -> ExerciseCatalogueViewModel {
+        let storage = FileExerciseStorage(fileURL: storageFolder.appending(path: "exercises.json"))
+        return ExerciseCatalogueViewModel(storage: storage)
     }
 }
