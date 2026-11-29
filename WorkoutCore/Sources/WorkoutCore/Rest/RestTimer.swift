@@ -13,6 +13,9 @@ public struct RestTimer: Equatable, Sendable {
     /// How much one tap of the duration control changes it, in seconds.
     public static let durationStep: TimeInterval = 15
 
+    /// How much one tap of the running rest's buttons moves its end, in seconds.
+    public static let adjustStep: TimeInterval = 15
+
     /// When the current rest started, or `nil` when there is no rest.
     public private(set) var startedAt: Date?
 
@@ -30,6 +33,18 @@ public struct RestTimer: Equatable, Sendable {
         startedAt = now
         self.endsAt = endsAt
         return endsAt
+    }
+
+    /// Moves the end of a running rest, never to before `now`. Does nothing when there is
+    /// no rest or it is already over.
+    /// - Parameter seconds: How far to move the end; negative for a shorter rest.
+    /// - Returns: When the rest now ends, or `nil` when nothing changed.
+    @discardableResult
+    public mutating func adjust(by seconds: TimeInterval, now: Date) -> Date? {
+        guard let endsAt, !isFinished(now: now) else { return nil }
+        let newEnd = max(now, endsAt.addingTimeInterval(seconds))
+        self.endsAt = newEnd
+        return newEnd
     }
 
     /// Clears the rest, whether or not it is over.

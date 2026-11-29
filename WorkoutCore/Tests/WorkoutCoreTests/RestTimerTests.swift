@@ -67,6 +67,47 @@ struct RestTimerTests {
         #expect(!timer.isFinished(now: start.addingTimeInterval(500)))
     }
 
+    @Test func adjustWithNoRestDoesNothing() {
+        var timer = RestTimer()
+        let newEnd = timer.adjust(by: 15, now: start)
+
+        #expect(newEnd == nil)
+        #expect(timer == RestTimer())
+    }
+
+    @Test(arguments: [15.0, -15.0])
+    func adjustMovesTheEnd(seconds: TimeInterval) {
+        var timer = RestTimer()
+        timer.start(at: start, duration: 120)
+        let newEnd = timer.adjust(by: seconds, now: start.addingTimeInterval(30))
+
+        #expect(newEnd == start.addingTimeInterval(120 + seconds))
+        #expect(timer.endsAt == newEnd)
+        #expect(timer.startedAt == start)
+    }
+
+    @Test(arguments: [105.0, 110.0, 119.5])
+    func adjustNeverMovesTheEndBeforeNow(elapsed: TimeInterval) {
+        var timer = RestTimer()
+        timer.start(at: start, duration: 120)
+        let now = start.addingTimeInterval(elapsed)
+        let newEnd = timer.adjust(by: -15, now: now)
+
+        #expect(newEnd == now)
+        #expect(timer.endsAt == now)
+        #expect(timer.isFinished(now: now))
+    }
+
+    @Test(arguments: [15.0, -15.0])
+    func adjustAfterTheRestIsOverDoesNothing(seconds: TimeInterval) {
+        var timer = RestTimer()
+        let endsAt = timer.start(at: start, duration: 120)
+        let newEnd = timer.adjust(by: seconds, now: endsAt)
+
+        #expect(newEnd == nil)
+        #expect(timer.endsAt == endsAt)
+    }
+
     @Test func defaultDurationIsInRange() {
         #expect(RestTimer.durationRange.contains(RestTimer.defaultDuration))
     }

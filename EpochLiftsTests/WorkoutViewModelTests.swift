@@ -1176,6 +1176,64 @@ struct WorkoutViewModelTests {
         #expect(alert.calls.isEmpty)
     }
 
+    @Test(arguments: [15.0, -15.0])
+    func adjustRestReschedulesAlert(seconds: TimeInterval) throws {
+        let clock = TestClock(now: fixedDate)
+        let alert = FakeRestAlert()
+        let viewModel = makeViewModel(restAlert: alert, now: { clock.now })
+        let exerciseID = try startWorkoutWithBench(viewModel)
+        logSet(viewModel, exerciseID: exerciseID, weight: "135", reps: "5")
+
+        clock.now = fixedDate.addingTimeInterval(30)
+        viewModel.adjustRest(by: seconds)
+
+        let firstEnd = fixedDate.addingTimeInterval(RestTimer.defaultDuration)
+        let newEnd = firstEnd.addingTimeInterval(seconds)
+        #expect(viewModel.restTimer.endsAt == newEnd)
+        #expect(alert.calls == [.schedule(firstEnd), .schedule(newEnd)])
+        #expect(viewModel.restDuration == RestTimer.defaultDuration)
+    }
+
+    @Test func adjustRestToZeroCancelsAlert() throws {
+        let clock = TestClock(now: fixedDate)
+        let alert = FakeRestAlert()
+        let viewModel = makeViewModel(restAlert: alert, now: { clock.now })
+        let exerciseID = try startWorkoutWithBench(viewModel)
+        logSet(viewModel, exerciseID: exerciseID, weight: "135", reps: "5")
+
+        clock.now = fixedDate.addingTimeInterval(RestTimer.defaultDuration - 10)
+        viewModel.adjustRest(by: -15)
+
+        let firstEnd = fixedDate.addingTimeInterval(RestTimer.defaultDuration)
+        #expect(viewModel.restTimer.isFinished(now: clock.now))
+        #expect(alert.calls == [.schedule(firstEnd), .cancel])
+    }
+
+    @Test func adjustRestWithNoRestDoesNothing() {
+        let alert = FakeRestAlert()
+        let viewModel = makeViewModel(restAlert: alert)
+
+        viewModel.adjustRest(by: 15)
+
+        #expect(viewModel.restTimer.endsAt == nil)
+        #expect(alert.calls.isEmpty)
+    }
+
+    @Test func adjustRestAfterRestIsOverDoesNothing() throws {
+        let clock = TestClock(now: fixedDate)
+        let alert = FakeRestAlert()
+        let viewModel = makeViewModel(restAlert: alert, now: { clock.now })
+        let exerciseID = try startWorkoutWithBench(viewModel)
+        logSet(viewModel, exerciseID: exerciseID, weight: "135", reps: "5")
+
+        let endsAt = fixedDate.addingTimeInterval(RestTimer.defaultDuration)
+        clock.now = endsAt
+        viewModel.adjustRest(by: 15)
+
+        #expect(viewModel.restTimer.endsAt == endsAt)
+        #expect(alert.calls == [.schedule(endsAt)])
+    }
+
     @Test func endingWorkoutStopsRest() throws {
         let alert = FakeRestAlert()
         let viewModel = makeViewModel(restAlert: alert)
