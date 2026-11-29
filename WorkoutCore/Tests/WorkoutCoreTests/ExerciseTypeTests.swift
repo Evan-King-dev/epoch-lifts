@@ -34,4 +34,10 @@ struct ExerciseTypeTests {
             #expect(!exercise.name.isEmpty)
         }
     }
+
+    @Test func defaultIDsNeverStartWithCustomPrefix() {
+        for exercise in ExerciseType.defaults {
+            #expect(!exercise.id.hasPrefix("custom-"), "Reserved prefix: \(exercise.id)")
+        }
+    }
 }
