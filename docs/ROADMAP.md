@@ -119,6 +119,10 @@ These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 is in effec
 - A set that is ignored as a duplicate or dropped is still confirmed, once the history and received IDs are saved, so the Watch stops resending it.
 - If the Watch disconnects mid-set: `beginSet` creates the set's UUID and sends it to the Watch. If the Watch finishes that set offline, it keeps that UUID. When the phone receives a set whose UUID matches its own set in progress, it cancels its copy and adds the Watch's. This means `LoggedSet` IDs are created in `beginSet`, not `completeSet`.
 - Only one device drives a given set.
+- The phone owns the exercise catalogue, custom exercises included. The Watch gets a read-only list and can't create, rename or archive exercises.
+- While the saved custom exercises can't be read, the phone sends no catalogue update and the Watch keeps its last list.
+- The phone doesn't check an offline set's exercise against the catalogue: archived, renamed or unknown, it is added to the workout as sent.
+- A received set never changes the catalogue.
 
 **Alternatives:**
 - The Watch always delivers finished sets: one save path, but correcting a count means editing a set that is already saved, and Watch sets skip the `RepCountingService` correction flow.
