@@ -293,6 +293,19 @@ final class WorkoutViewModel {
         restAlert.cancel()
     }
 
+    /// Moves the end of the running rest and reschedules its alert, or cancels the alert if
+    /// that ends the rest now. Does nothing when there is no rest or it is already over.
+    /// Never changes `restDuration`, which is for the rests that follow (ADR-018).
+    func adjustRest(by seconds: TimeInterval) {
+        let now = self.now()
+        guard let endsAt = restTimer.adjust(by: seconds, now: now) else { return }
+        if endsAt > now {
+            restAlert.schedule(at: endsAt)
+        } else {
+            restAlert.cancel()
+        }
+    }
+
     // MARK: - Editing saved sets
 
     /// The saved set being edited, or `nil` when no edit is open or the set no longer exists.
