@@ -23,7 +23,12 @@ public struct ExerciseCatalogue: Equatable, Sendable {
 
     /// Exercises to offer in the picker: built-ins, then custom exercises that aren't archived.
     public var availableExercises: [ExerciseType] {
-        builtInExercises + customExercises.filter { !$0.isArchived }.map(\.exercise)
+        builtInExercises + activeCustomExercises
+    }
+
+    /// Custom exercises that aren't archived.
+    public var activeCustomExercises: [ExerciseType] {
+        customExercises.filter { !$0.isArchived }.map(\.exercise)
     }
 
     /// Custom exercises hidden from the picker.
