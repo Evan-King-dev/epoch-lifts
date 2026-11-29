@@ -4,6 +4,7 @@ import WorkoutCore
 /// The start screen: start or resume a workout, and browse and delete past workouts.
 struct WorkoutListView: View {
     var viewModel: WorkoutViewModel
+    var exerciseCatalogue: ExerciseCatalogueViewModel
 
     @State private var isShowingActiveWorkout = false
 
@@ -48,7 +49,7 @@ struct WorkoutListView: View {
             }
             .navigationTitle("Workouts")
             .navigationDestination(isPresented: $isShowingActiveWorkout) {
-                ActiveWorkoutView(viewModel: viewModel)
+                ActiveWorkoutView(viewModel: viewModel, exerciseCatalogue: exerciseCatalogue)
             }
         }
         .sheet(item: editingSetBinding) { _ in
@@ -82,10 +83,16 @@ struct WorkoutListView: View {
         ]
     )
     let storage = InMemoryWorkoutStorage(workouts: [pastWorkout])
-    WorkoutListView(viewModel: WorkoutViewModel(storage: storage, repCounter: ManualRepCounter(), restAlert: SilentRestAlert()))
+    WorkoutListView(
+        viewModel: WorkoutViewModel(storage: storage, repCounter: ManualRepCounter(), restAlert: SilentRestAlert()),
+        exerciseCatalogue: ExerciseCatalogueViewModel(storage: InMemoryExerciseStorage())
+    )
 }
 
 #Preview("Workout in progress") {
     let storage = InMemoryWorkoutStorage(workouts: [Workout(startedAt: .now)])
-    WorkoutListView(viewModel: WorkoutViewModel(storage: storage, repCounter: ManualRepCounter(), restAlert: SilentRestAlert()))
+    WorkoutListView(
+        viewModel: WorkoutViewModel(storage: storage, repCounter: ManualRepCounter(), restAlert: SilentRestAlert()),
+        exerciseCatalogue: ExerciseCatalogueViewModel(storage: InMemoryExerciseStorage())
+    )
 }

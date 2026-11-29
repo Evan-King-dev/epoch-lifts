@@ -66,6 +66,37 @@ final class FailingWorkoutStorage: WorkoutStorage {
     }
 }
 
+/// Exercise storage that can be made to fail, for testing error handling.
+final class FailingExerciseStorage: ExerciseStorage {
+    struct StorageFailure: Error {}
+
+    private(set) var customExercises: [CustomExercise]
+    let loadFails: Bool
+    /// Settable so a test can make one save fail and the next succeed.
+    var saveFails: Bool
+    /// Called at the start of each save, before anything is stored.
+    var onSave: (() -> Void)?
+    private(set) var saveCallCount = 0
+
+    init(customExercises: [CustomExercise] = [], loadFails: Bool = false, saveFails: Bool = false) {
+        self.customExercises = customExercises
+        self.loadFails = loadFails
+        self.saveFails = saveFails
+    }
+
+    func loadCustomExercises() throws -> [CustomExercise] {
+        if loadFails { throw StorageFailure() }
+        return customExercises
+    }
+
+    func saveCustomExercises(_ customExercises: [CustomExercise]) throws {
+        saveCallCount += 1
+        onSave?()
+        if saveFails { throw StorageFailure() }
+        self.customExercises = customExercises
+    }
+}
+
 /// A clock a test can move forward, for code that reads the current time more than once.
 final class TestClock {
     var now: Date

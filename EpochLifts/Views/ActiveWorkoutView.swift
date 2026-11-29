@@ -5,6 +5,7 @@ import WorkoutCore
 /// and ending the workout.
 struct ActiveWorkoutView: View {
     var viewModel: WorkoutViewModel
+    var exerciseCatalogue: ExerciseCatalogueViewModel
 
     @State private var isShowingExercisePicker = false
     @State private var isConfirmingEndWorkout = false
@@ -53,7 +54,7 @@ struct ActiveWorkoutView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Workout")
         .sheet(isPresented: $isShowingExercisePicker) {
-            ExercisePickerView { exerciseType in
+            ExercisePickerView(exerciseCatalogue: exerciseCatalogue) { exerciseType in
                 viewModel.addExercise(exerciseType)
                 isShowingExercisePicker = false
             }
@@ -95,6 +96,9 @@ struct ActiveWorkoutView: View {
     )
     let storage = InMemoryWorkoutStorage(workouts: [Workout(startedAt: .now, exercises: [bench])])
     NavigationStack {
-        ActiveWorkoutView(viewModel: WorkoutViewModel(storage: storage, repCounter: ManualRepCounter(), restAlert: SilentRestAlert()))
+        ActiveWorkoutView(
+            viewModel: WorkoutViewModel(storage: storage, repCounter: ManualRepCounter(), restAlert: SilentRestAlert()),
+            exerciseCatalogue: ExerciseCatalogueViewModel(storage: InMemoryExerciseStorage())
+        )
     }
 }
