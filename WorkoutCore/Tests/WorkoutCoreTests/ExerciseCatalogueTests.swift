@@ -45,6 +45,27 @@ struct ExerciseCatalogueTests {
         #expect(catalogue.customExercises == loaded)
     }
 
+    // MARK: - Current version
+
+    /// Built-in, active and archived exercises, each held under an older name.
+    @Test(arguments: [bench, hackSquat, cableRow])
+    func currentVersionHasTheCatalogueName(exercise: ExerciseType) {
+        let older = ExerciseType(id: exercise.id, name: "Older Name")
+        #expect(makeCatalogue().currentVersion(of: older) == exercise)
+    }
+
+    @Test func currentVersionFollowsARename() throws {
+        var catalogue = makeCatalogue()
+        try catalogue.rename(id: hackSquat.id, to: "Pendulum Squat")
+        #expect(catalogue.currentVersion(of: hackSquat).name == "Pendulum Squat")
+    }
+
+    /// The name matches a built-in exercise, so this also checks that only IDs are compared.
+    @Test func currentVersionReturnsUnknownExerciseAsIs() {
+        let unknown = ExerciseType(id: "custom-unknown", name: "Bench Press")
+        #expect(makeCatalogue().currentVersion(of: unknown) == unknown)
+    }
+
     // MARK: - Create
 
     @Test func createAddsActiveExerciseAtEnd() throws {

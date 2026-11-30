@@ -36,6 +36,13 @@ public struct ExerciseCatalogue: Equatable, Sendable {
         customExercises.filter(\.isArchived).map(\.exercise)
     }
 
+    /// The catalogue's own copy of an exercise, found by ID only, archived exercises
+    /// included. Returns `exercise` itself if its ID isn't in the catalogue.
+    public func currentVersion(of exercise: ExerciseType) -> ExerciseType {
+        let allExercises = builtInExercises + customExercises.map(\.exercise)
+        return allExercises.first { $0.id == exercise.id } ?? exercise
+    }
+
     // MARK: - Changing custom exercises
 
     /// Adds a custom exercise with a new ID and the cleaned name.
@@ -46,7 +53,8 @@ public struct ExerciseCatalogue: Equatable, Sendable {
         return exercise
     }
 
-    /// Changes a custom exercise's name, archived or not. Copies in workouts keep the old name.
+    /// Changes a custom exercise's name, archived or not. Copies in workouts and templates
+    /// keep the old name.
     /// - Returns: `false`, changing nothing, if no custom exercise has this ID.
     /// - Throws: `ExerciseNameError`, changing nothing, if the name is empty or another
     ///   exercise uses it.
@@ -85,12 +93,12 @@ public struct ExerciseCatalogue: Equatable, Sendable {
     /// The cleaned name, if no other exercise uses it.
     /// - Parameter renamingID: The exercise being renamed, which may keep its own name.
     private func validName(from typedName: String, renamingID: String? = nil) throws(ExerciseNameError) -> String {
-        let name = Self.cleanedName(typedName)
+        let name = NameRules.cleanedName(typedName)
         guard !name.isEmpty else { throw .empty }
 
-        let key = Self.comparisonKey(for: name)
+        let key = NameRules.comparisonKey(for: name)
         func hasSameName(_ exercise: ExerciseType) -> Bool {
-            exercise.id != renamingID && Self.comparisonKey(for: exercise.name) == key
+            exercise.id != renamingID && NameRules.comparisonKey(for: exercise.name) == key
         }
         if availableExercises.contains(where: hasSameName) {
             throw .alreadyUsed
@@ -99,17 +107,6 @@ public struct ExerciseCatalogue: Equatable, Sendable {
             throw .usedByArchived(archived)
         }
         return name
-    }
-
-    /// Trims the ends and turns each run of whitespace into one space.
-    private static func cleanedName(_ name: String) -> String {
-        name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    /// Names with the same key are duplicates. `lowercased()` ignores the device language,
-    /// so the answer is the same on every device.
-    private static func comparisonKey(for name: String) -> String {
-        cleanedName(name).lowercased()
     }
 }
 
