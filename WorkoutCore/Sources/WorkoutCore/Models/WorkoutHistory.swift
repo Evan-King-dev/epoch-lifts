@@ -56,15 +56,19 @@ public struct WorkoutHistory: Equatable, Sendable {
         findSet(id: id).map { workouts[$0.workoutIndex].exercises[$0.exerciseIndex].sets[$0.setIndex] }
     }
 
-    /// The most recent set, by completion time, of the same exercise type as this exercise
-    /// in the workout in progress, across every copy of it. Matches on the type's stable ID,
-    /// so a renamed copy still counts. Used for pre-fill (ADR-011).
+    /// The set to pre-fill from (ADR-011) for an exercise in the workout in progress: the
+    /// latest set of the same exercise type in this workout, from any copy of it, otherwise
+    /// the latest in any other workout. "Latest" is by completion time, and types match on
+    /// their stable ID, so a renamed copy still counts.
+    ///
+    /// This workout comes first, so a clock set back can't make an older workout's set win.
     public func latestSet(forExerciseID exerciseID: UUID) -> LoggedSet? {
-        guard let typeID = activeExercise(id: exerciseID)?.exercise.id else { return nil }
-        return activeWorkout?.exercises
-            .filter { $0.exercise.id == typeID }
-            .flatMap(\.sets)
-            .max { $0.completedAt < $1.completedAt }
+        guard let activeWorkout,
+              let typeID = activeExercise(id: exerciseID)?.exercise.id
+        else { return nil }
+        let otherWorkouts = workouts.filter { $0.id != activeWorkout.id }
+        return Self.latestSet(ofTypeID: typeID, in: [activeWorkout])
+            ?? Self.latestSet(ofTypeID: typeID, in: otherWorkouts)
     }
 
     // MARK: - Workouts
@@ -157,6 +161,15 @@ public struct WorkoutHistory: Equatable, Sendable {
 
     private var activeWorkoutIndex: Int? {
         workouts.lastIndex(where: \.isActive)
+    }
+
+    /// The set of this exercise type with the latest completion time in these workouts.
+    private static func latestSet(ofTypeID typeID: String, in workouts: [Workout]) -> LoggedSet? {
+        workouts
+            .flatMap(\.exercises)
+            .filter { $0.exercise.id == typeID }
+            .flatMap(\.sets)
+            .max { $0.completedAt < $1.completedAt }
     }
 
     /// Deletes ended workouts that have no sets, so history never holds an empty entry.

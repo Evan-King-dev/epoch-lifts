@@ -14,10 +14,27 @@ private func makeSet(reps: Int = 8, weightLb: Double = 135, at date: Date = star
 }
 
 /// A history with one active workout holding one bench exercise, and that exercise's ID.
-private func activeHistory(sets: [LoggedSet] = []) -> (WorkoutHistory, UUID) {
+/// - Parameter pastWorkouts: Workouts that come before the active one.
+private func activeHistory(
+    after pastWorkouts: [Workout] = [],
+    sets: [LoggedSet] = []
+) -> (WorkoutHistory, UUID) {
     let exercise = LoggedExercise(exercise: bench, sets: sets)
     let workout = Workout(startedAt: start, exercises: [exercise])
-    return (WorkoutHistory(workouts: [workout]), exercise.id)
+    return (WorkoutHistory(workouts: pastWorkouts + [workout]), exercise.id)
+}
+
+/// An ended workout holding one exercise.
+private func endedWorkout(
+    of exerciseType: ExerciseType = bench,
+    startedAt: Date,
+    sets: [LoggedSet]
+) -> Workout {
+    Workout(
+        startedAt: startedAt,
+        endedAt: startedAt.addingTimeInterval(1200),
+        exercises: [LoggedExercise(exercise: exerciseType, sets: sets)]
+    )
 }
 
 struct WorkoutHistoryTests {
@@ -248,16 +265,103 @@ struct WorkoutHistoryTests {
         #expect(history.latestSet(forExerciseID: renamedCopy.id) == newer)
     }
 
-    @Test func latestSetIgnoresEndedWorkouts() {
-        let ended = Workout(
-            startedAt: start,
-            endedAt: start.addingTimeInterval(60),
-            exercises: [LoggedExercise(exercise: bench, sets: [makeSet()])]
-        )
-        let exercise = LoggedExercise(exercise: bench)
-        let active = Workout(startedAt: start.addingTimeInterval(120), exercises: [exercise])
-        let history = WorkoutHistory(workouts: [ended, active])
-        #expect(history.latestSet(forExerciseID: exercise.id) == nil)
+    @Test func latestSetIsFromThisWorkoutBeforeAnyOther() {
+        let past = endedWorkout(startedAt: start, sets: [makeSet(weightLb: 225, at: start)])
+        let current = makeSet(weightLb: 135, at: start.addingTimeInterval(1000))
+        let (history, exerciseID) = activeHistory(after: [past], sets: [current])
+        #expect(history.latestSet(forExerciseID: exerciseID) == current)
+    }
+
+    /// With the clock set back during a workout, its sets are dated before older workouts' sets.
+    @Test func latestSetIsFromThisWorkoutWhenClockWasSetBack() {
+        let past = endedWorkout(startedAt: start, sets: [makeSet(weightLb: 225, at: start)])
+        let current = makeSet(weightLb: 135, at: start.addingTimeInterval(-3600))
+        let (history, exerciseID) = activeHistory(after: [past], sets: [current])
+        #expect(history.latestSet(forExerciseID: exerciseID) == current)
+    }
+
+    @Test func latestSetInAnotherCopyInThisWorkoutComesBeforeOtherWorkouts() {
+        let past = endedWorkout(startedAt: start, sets: [makeSet(weightLb: 225, at: start)])
+        let current = makeSet(weightLb: 135, at: start.addingTimeInterval(-3600))
+        let firstCopy = LoggedExercise(exercise: bench, sets: [current])
+        let emptyCopy = LoggedExercise(exercise: bench)
+        let active = Workout(startedAt: start, exercises: [firstCopy, emptyCopy])
+        let history = WorkoutHistory(workouts: [past, active])
+        #expect(history.latestSet(forExerciseID: emptyCopy.id) == current)
+    }
+
+    /// The newest set isn't always in the last workout in the list, or the last set in its
+    /// workout, so the lookup can't rely on order.
+    @Test func latestSetInOtherWorkoutsIsNewestByCompletedAt() {
+        let newest = makeSet(weightLb: 225, at: start.addingTimeInterval(600))
+        let first = endedWorkout(startedAt: start, sets: [newest, makeSet(at: start.addingTimeInterval(300))])
+        let second = endedWorkout(startedAt: start, sets: [makeSet(at: start.addingTimeInterval(500))])
+        let (history, exerciseID) = activeHistory(after: [first, second])
+        #expect(history.latestSet(forExerciseID: exerciseID) == newest)
+    }
+
+    @Test func latestSetInOtherWorkoutsHasNoAgeLimit() {
+        let old = makeSet(at: start.addingTimeInterval(-5 * 365 * 24 * 60 * 60))
+        let past = endedWorkout(startedAt: old.completedAt, sets: [old])
+        let (history, exerciseID) = activeHistory(after: [past])
+        #expect(history.latestSet(forExerciseID: exerciseID) == old)
+    }
+
+    @Test func latestSetInOtherWorkoutsMatchesByTypeIDNotName() {
+        let renamed = ExerciseType(id: bench.id, name: "Renamed")
+        let sameName = ExerciseType(id: "other-test", name: bench.name)
+        let match = makeSet(at: start)
+        let past = endedWorkout(of: renamed, startedAt: start, sets: [match])
+        let other = endedWorkout(of: sameName, startedAt: start, sets: [makeSet(at: start.addingTimeInterval(900))])
+        let (history, exerciseID) = activeHistory(after: [past, other])
+        #expect(history.latestSet(forExerciseID: exerciseID) == match)
+    }
+
+    @Test func latestSetIsNilWhenExerciseWasNeverLogged() {
+        let past = endedWorkout(of: squat, startedAt: start, sets: [makeSet()])
+        let (history, exerciseID) = activeHistory(after: [past])
+        #expect(history.latestSet(forExerciseID: exerciseID) == nil)
+    }
+
+    @Test func latestSetUsesEditedValuesOfMostRecentSet() {
+        let older = makeSet(at: start)
+        let newest = makeSet(at: start.addingTimeInterval(300))
+        let past = endedWorkout(startedAt: start, sets: [older, newest])
+        var (history, exerciseID) = activeHistory(after: [past])
+        history.editSet(id: newest.id, weightLb: 145, reps: 6)
+        let latest = history.latestSet(forExerciseID: exerciseID)
+        #expect(latest?.id == newest.id)
+        #expect(latest?.weightLb == 145)
+        #expect(latest?.reps == 6)
+    }
+
+    /// Editing keeps `completedAt`, so an edited older set doesn't become the latest.
+    @Test func editingOlderSetDoesNotMakeItLatest() {
+        let older = makeSet(at: start)
+        let newest = makeSet(at: start.addingTimeInterval(300))
+        let past = endedWorkout(startedAt: start, sets: [older, newest])
+        var (history, exerciseID) = activeHistory(after: [past])
+        history.editSet(id: older.id, weightLb: 145, reps: 6)
+        #expect(history.latestSet(forExerciseID: exerciseID) == newest)
+    }
+
+    @Test func deletingMostRecentSetFallsBackToTheOneBefore() {
+        let older = makeSet(at: start)
+        let newest = makeSet(at: start.addingTimeInterval(300))
+        let first = endedWorkout(startedAt: start, sets: [older])
+        let second = endedWorkout(startedAt: start, sets: [newest])
+        var (history, exerciseID) = activeHistory(after: [first, second])
+        history.deleteSet(id: newest.id)
+        #expect(history.latestSet(forExerciseID: exerciseID) == older)
+    }
+
+    @Test func deletingOnlySetInThisWorkoutFallsBackToOtherWorkouts() {
+        let pastSet = makeSet(weightLb: 225, at: start)
+        let past = endedWorkout(startedAt: start, sets: [pastSet])
+        let current = makeSet(at: start.addingTimeInterval(1000))
+        var (history, exerciseID) = activeHistory(after: [past], sets: [current])
+        history.deleteSet(id: current.id)
+        #expect(history.latestSet(forExerciseID: exerciseID) == pastSet)
     }
 
     @Test func latestSetForMissingExerciseIsNil() {

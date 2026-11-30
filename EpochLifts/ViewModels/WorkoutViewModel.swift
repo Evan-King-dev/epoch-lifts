@@ -201,9 +201,8 @@ final class WorkoutViewModel {
     // MARK: - Sets
 
     /// Starts a set for an exercise in the workout in progress and starts the rep counter.
-    /// Pre-fills the weight box with the weight of the most recent set of the same exercise
-    /// type in this workout, from any copy of it (ADR-011); the reps box is pre-filled by
-    /// `finishSet()`.
+    /// Pre-fills the weight box from the latest set of the same exercise type, in this workout
+    /// or otherwise in history (ADR-011); the reps box is pre-filled by `finishSet()`.
     /// A manual counter has nothing to count during the set, so the set goes straight to
     /// entering weight and reps (ADR-011), with both boxes pre-filled.
     func beginSet(for exerciseID: UUID) {
@@ -225,8 +224,8 @@ final class WorkoutViewModel {
     }
 
     /// Stops the rep counter and fills the reps box for the user to check.
-    /// Uses the counter's count if it counted any reps, otherwise the reps of the most recent
-    /// set of the same exercise type in this workout, from any copy of it (ADR-011).
+    /// Uses the counter's count if it counted any reps, otherwise the reps of the latest set
+    /// of the same exercise type, in this workout or otherwise in history (ADR-011).
     func finishSet() {
         guard case .lifting(let exerciseID) = setPhase else { return }
         repCounter.stopCounting()
