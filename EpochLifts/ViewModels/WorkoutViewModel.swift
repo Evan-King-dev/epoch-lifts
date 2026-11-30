@@ -166,6 +166,13 @@ final class WorkoutViewModel {
         save()
     }
 
+    /// Starts a new workout with these exercises, saving once. Unlike `addExercise`, opens no
+    /// set. Does nothing if a workout is already in progress (ADR-020).
+    func startWorkout(with exerciseTypes: [ExerciseType]) {
+        guard history.start(with: exerciseTypes, at: now()) else { return }
+        save()
+    }
+
     /// Ends the workout in progress. An unfinished set is discarded and the rest stopped.
     /// A workout with no sets is deleted instead of being kept in history.
     func endWorkout() {

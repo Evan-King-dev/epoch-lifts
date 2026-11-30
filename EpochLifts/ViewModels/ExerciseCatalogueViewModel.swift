@@ -30,6 +30,12 @@ final class ExerciseCatalogueViewModel {
         catalogue.archivedExercises
     }
 
+    /// The catalogue's own copy of an exercise, with its current name, archived or not. Returns
+    /// `exercise` itself if its ID isn't in the catalogue (ADR-020).
+    func currentVersion(of exercise: ExerciseType) -> ExerciseType {
+        catalogue.currentVersion(of: exercise)
+    }
+
     /// False after a failed load, so unreadable custom exercises are never overwritten (ADR-008).
     private(set) var canChangeExercises = true
 

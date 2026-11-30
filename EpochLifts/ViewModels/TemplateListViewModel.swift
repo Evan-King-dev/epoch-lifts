@@ -1,0 +1,141 @@
+import Foundation
+import Observation
+import os
+import WorkoutCore
+
+/// Screen state and actions for workout templates: showing, creating and deleting them (ADR-020).
+///
+/// Separate from the other ViewModels, so unreadable templates never stop workouts or custom
+/// exercises from being saved, or the other way around.
+@MainActor
+@Observable
+final class TemplateListViewModel {
+
+    /// Every template and the rules for changing them. Matches what is on disk, unless the
+    /// load failed; then it is empty.
+    private var templateList = TemplateList()
+
+    /// All templates, in the user's order. Their exercises are saved copies that can hold
+    /// older names; use `currentExercises(in:)` to show or start one.
+    var templates: [WorkoutTemplate] {
+        templateList.templates
+    }
+
+    /// False after a failed load, so unreadable templates are never overwritten (ADR-008).
+    private(set) var canChangeTemplates = true
+
+    /// Shown when the saved templates couldn't be read.
+    private(set) var loadErrorMessage: String?
+
+    /// Why the last change wasn't made: it broke a template rule or couldn't be saved.
+    private(set) var changeErrorMessage: String?
+
+    private static let cannotReadMessage =
+        "Your templates couldn't be read, so they can't be created, changed or deleted. Workouts and exercises still work."
+    private static let cannotSaveMessage = "The change couldn't be saved. Try again."
+
+    private let storage: any TemplateStorage
+    private let currentVersion: (ExerciseType) -> ExerciseType
+    private let logger = Logger(subsystem: "EpochLifts", category: "TemplateListViewModel")
+
+    /// - Parameters:
+    ///   - storage: Where templates are loaded from and saved to.
+    ///   - currentVersion: Returns the catalogue's current copy of an exercise, or the exercise
+    ///     itself if it isn't in the catalogue. A function, so this ViewModel doesn't depend on
+    ///     the exercise catalogue's.
+    init(storage: any TemplateStorage, currentVersion: @escaping (ExerciseType) -> ExerciseType) {
+        self.storage = storage
+        self.currentVersion = currentVersion
+
+        do {
+            templateList = TemplateList(templates: try storage.loadTemplates())
+        } catch {
+            logger.error("Loading templates failed: \(String(describing: error), privacy: .public)")
+            canChangeTemplates = false
+            loadErrorMessage = Self.cannotReadMessage
+        }
+    }
+
+    /// A template's exercises in order with their current names, for showing it or starting a
+    /// workout from it. The saved copies don't change.
+    func currentExercises(in template: WorkoutTemplate) -> [ExerciseType] {
+        template.exercises.map { currentVersion($0.exercise) }
+    }
+
+    // MARK: - Changing templates
+
+    // Each change is made on a copy of the list that is kept only if the save succeeds, so a
+    // failed save leaves nothing to undo.
+
+    /// Creates a template from an ended workout and saves it. Keeps every exercise in order
+    /// with its current name, including duplicates and those with no sets.
+    /// - Returns: Whether it was created. `false` leaves the templates unchanged: the workout
+    ///   is still in progress, a template rule was broken, or it couldn't be saved.
+    func createTemplate(name: String, from workout: Workout) -> Bool {
+        guard !workout.isActive, checkCanChange() else { return false }
+
+        // New entries, so no ID is shared with the workout.
+        let exercises = workout.exercises.map { TemplateExercise(exercise: currentVersion($0.exercise)) }
+        var changedList = templateList
+        do {
+            _ = try changedList.create(name: name, exercises: exercises)
+        } catch {
+            changeErrorMessage = Self.message(for: error)
+            return false
+        }
+
+        return save(changedList)
+    }
+
+    /// Deletes a template permanently and saves that. Workouts started from it are unaffected.
+    /// - Returns: Whether it was deleted. `false` leaves the templates unchanged: the change
+    ///   couldn't be saved, or no template has this ID.
+    @discardableResult
+    func deleteTemplate(id: UUID) -> Bool {
+        guard checkCanChange() else { return false }
+
+        var changedList = templateList
+        guard changedList.delete(id: id) else { return false }
+        return save(changedList)
+    }
+
+    /// Removes an earlier `changeErrorMessage`, for when a screen that shows it is opened or
+    /// the typed name changes.
+    func clearChangeError() {
+        changeErrorMessage = nil
+    }
+
+    // MARK: - Private
+
+    /// Whether changes can be saved. Shows why not after a failed load.
+    private func checkCanChange() -> Bool {
+        if !canChangeTemplates {
+            changeErrorMessage = Self.cannotReadMessage
+        }
+        return canChangeTemplates
+    }
+
+    /// Saves a changed copy of the list, and keeps it only if the save succeeds.
+    /// - Returns: Whether it was saved.
+    private func save(_ changedList: TemplateList) -> Bool {
+        do {
+            try storage.saveTemplates(changedList.templates)
+        } catch {
+            logger.error("Saving templates failed: \(String(describing: error), privacy: .public)")
+            changeErrorMessage = Self.cannotSaveMessage
+            return false
+        }
+
+        templateList = changedList
+        clearChangeError()
+        return true
+    }
+
+    private static func message(for error: TemplateError) -> String {
+        switch error {
+        case .emptyName: "Enter a name."
+        case .nameAlreadyUsed: "A template with that name already exists."
+        case .noExercises: "A template needs at least one exercise."
+        }
+    }
+}

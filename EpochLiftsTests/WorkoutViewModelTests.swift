@@ -252,6 +252,86 @@ struct WorkoutViewModelTests {
         #expect(storage.saveCallCount == savesAfterStart)
     }
 
+    @Test func startWithExercisesSavesOnceWithAllOfThem() throws {
+        let squat = ExerciseType(id: "squat-test", name: "Squat")
+        let storage = FailingWorkoutStorage()
+        let viewModel = makeViewModel(storage: storage)
+
+        viewModel.startWorkout(with: [squat, bench, squat])
+
+        let workout = try #require(viewModel.activeWorkout)
+        #expect(workout.startedAt == fixedDate)
+        #expect(workout.exercises.map(\.exercise) == [squat, bench, squat])
+        #expect(storage.saveCallCount == 1)
+        #expect(storage.savedWorkouts == [workout])
+        #expect(viewModel.storageErrorMessage == nil)
+    }
+
+    /// Unlike `addExercise`, which opens the first set with a manual counter.
+    @Test func startWithExercisesOpensNoSet() {
+        let counter = FakeRepCounter(sourceType: .manual)
+        let viewModel = makeViewModel(counter: counter)
+
+        viewModel.startWorkout(with: [bench])
+
+        #expect(viewModel.setPhase == .notStarted)
+        #expect(counter.calls.isEmpty)
+    }
+
+    @Test func startWithExercisesWhileActiveChangesNothingAndDoesNotSave() throws {
+        let storage = FailingWorkoutStorage()
+        let viewModel = makeViewModel(storage: storage)
+        let exerciseID = try startWorkoutWithBench(viewModel)
+        let workoutsBefore = viewModel.workouts
+        let savesBefore = storage.saveCallCount
+
+        viewModel.startWorkout(with: [bench, bench])
+
+        #expect(viewModel.workouts == workoutsBefore)
+        #expect(viewModel.setPhase == .enteringReps(exerciseID: exerciseID))
+        #expect(storage.saveCallCount == savesBefore)
+    }
+
+    @Test func startWithNoExercisesStartsAnEmptyWorkout() throws {
+        let storage = FailingWorkoutStorage()
+        let viewModel = makeViewModel(storage: storage)
+
+        viewModel.startWorkout(with: [])
+
+        #expect(try #require(viewModel.activeWorkout).exercises.isEmpty)
+        #expect(storage.saveCallCount == 1)
+    }
+
+    /// The workout carries on in memory, and the next successful save writes all of it.
+    @Test func saveFailureWhenStartingWithExercisesKeepsTheWorkout() throws {
+        let storage = FailingWorkoutStorage(saveFails: true)
+        let viewModel = makeViewModel(storage: storage)
+
+        viewModel.startWorkout(with: [bench, bench])
+
+        #expect(storage.saveCallCount == 1)
+        #expect(viewModel.storageErrorMessage != nil)
+        let exercises = try #require(viewModel.activeWorkout).exercises
+        #expect(exercises.count == 2)
+
+        storage.saveFails = false
+        logSet(viewModel, exerciseID: exercises[0].id, weight: "135", reps: "5")
+
+        #expect(viewModel.storageErrorMessage == nil)
+        #expect(storage.savedWorkouts == viewModel.workouts)
+    }
+
+    @Test func startWithExercisesAfterFailedLoadNeverSaves() {
+        let storage = FailingWorkoutStorage(loadFails: true)
+        let viewModel = makeViewModel(storage: storage)
+
+        viewModel.startWorkout(with: [bench])
+
+        #expect(viewModel.activeWorkout?.exercises.count == 1)
+        #expect(storage.saveCallCount == 0)
+        #expect(viewModel.storageErrorMessage != nil)
+    }
+
     @Test func canStartWorkoutOnlyWhenNoneIsActive() {
         let viewModel = makeViewModel()
         #expect(viewModel.canStartWorkout)

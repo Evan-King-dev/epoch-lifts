@@ -64,6 +64,16 @@ struct ExerciseCatalogueViewModelTests {
         #expect(viewModel.archivedExercises == [archivedRow.exercise])
     }
 
+    @Test func currentVersionIncludesArchivedExercisesAndKeepsUnknownOnes() {
+        let storage = InMemoryExerciseStorage(customExercises: [hackSquat, archivedRow])
+        let viewModel = ExerciseCatalogueViewModel(storage: storage)
+        let unknown = ExerciseType(id: "custom-unknown", name: "Sled Push")
+
+        #expect(viewModel.currentVersion(of: ExerciseType(id: hackSquat.id, name: "Old")) == hackSquat.exercise)
+        #expect(viewModel.currentVersion(of: ExerciseType(id: archivedRow.id, name: "Old")) == archivedRow.exercise)
+        #expect(viewModel.currentVersion(of: unknown) == unknown)
+    }
+
     // MARK: - Creating
 
     @Test func createSavesAndReturnsTheExercise() throws {

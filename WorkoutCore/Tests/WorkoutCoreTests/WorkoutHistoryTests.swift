@@ -107,7 +107,7 @@ struct WorkoutHistoryTests {
         #expect(history.loggedSet(id: UUID()) == nil)
     }
 
-    // MARK: - Start and end
+    // MARK: - Start
 
     @Test func startAddsAnActiveWorkout() {
         var history = WorkoutHistory()
@@ -124,6 +124,84 @@ struct WorkoutHistoryTests {
         #expect(!changed)
         #expect(history == before)
     }
+
+    // MARK: - Start with exercises (ADR-020)
+
+    @Test func startWithExercisesKeepsOrderAndDuplicates() throws {
+        var history = WorkoutHistory()
+        let changed = history.start(with: [squat, bench, squat], at: start)
+        #expect(changed)
+        #expect(history.workouts.count == 1)
+        let workout = try #require(history.activeWorkout)
+        #expect(workout.startedAt == start)
+        #expect(workout.exercises.map(\.exercise) == [squat, bench, squat])
+        #expect(workout.exercises.allSatisfy(\.sets.isEmpty))
+    }
+
+    /// A reused exercise ID would let deleting an exercise remove another workout's sets.
+    /// Starts twice from the same template, after a workout already saved from it.
+    @Test func startWithExercisesMakesEveryIDNew() throws {
+        let entries = [squat, bench, squat].map { TemplateExercise(exercise: $0) }
+        let saved = Workout(
+            startedAt: start.addingTimeInterval(-3600),
+            endedAt: start.addingTimeInterval(-1800),
+            exercises: entries.map { LoggedExercise(exercise: $0.exercise, sets: [makeSet()]) }
+        )
+        var history = WorkoutHistory(workouts: [saved])
+
+        history.start(with: entries.map(\.exercise), at: start)
+        let first = try #require(history.activeWorkout)
+        for exercise in first.exercises {
+            let added = history.addSet(makeSet(), toExerciseID: exercise.id)
+            #expect(added)
+        }
+        history.end(at: start.addingTimeInterval(60))
+        history.start(with: entries.map(\.exercise), at: start.addingTimeInterval(120))
+
+        #expect(history.workouts.count == 3)
+        #expect(Set(history.workouts.map(\.id)).count == 3)
+        let exerciseIDs = history.workouts.flatMap(\.exercises).map(\.id)
+        #expect(Set(exerciseIDs).count == 9)
+        #expect(Set(exerciseIDs).isDisjoint(with: entries.map(\.id)))
+    }
+
+    @Test func deletingAStartedExerciseLeavesOtherWorkoutsUnchanged() throws {
+        let saved = endedWorkout(startedAt: start.addingTimeInterval(-3600), sets: [makeSet()])
+        var history = WorkoutHistory(workouts: [saved])
+        history.start(with: [bench, bench], at: start)
+        let exercises = try #require(history.activeWorkout).exercises
+
+        history.deleteExercise(id: exercises[0].id)
+
+        #expect(history.workouts[0] == saved)
+        #expect(history.activeWorkout?.exercises == [exercises[1]])
+    }
+
+    @Test func startWithExercisesWhileActiveReturnsFalseAndChangesNothing() {
+        var (history, _) = activeHistory(sets: [makeSet()])
+        let before = history
+        let changed = history.start(with: [squat], at: start.addingTimeInterval(60))
+        #expect(!changed)
+        #expect(history == before)
+    }
+
+    /// A template loaded with no exercises can still be started.
+    @Test func startWithNoExercisesAddsAnEmptyWorkout() throws {
+        var history = WorkoutHistory()
+        let changed = history.start(with: [], at: start)
+        #expect(changed)
+        #expect(try #require(history.activeWorkout).exercises.isEmpty)
+    }
+
+    @Test func startWithExercisesKeepsSavedWorkouts() {
+        let saved = endedWorkout(startedAt: start.addingTimeInterval(-3600), sets: [makeSet()])
+        var history = WorkoutHistory(workouts: [saved])
+        history.start(with: [bench], at: start)
+        #expect(history.workouts.count == 2)
+        #expect(history.workouts[0] == saved)
+    }
+
+    // MARK: - End
 
     @Test func endSetsEndDateAndKeepsWorkoutWithSets() {
         var (history, _) = activeHistory(sets: [makeSet()])
