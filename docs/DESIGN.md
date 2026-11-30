@@ -28,9 +28,9 @@ Views → ViewModels → Services / Persistence → Models
 
 | Layer | Responsibility |
 |---|---|
-| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018) and the custom exercise rules (`ExerciseCatalogue`, ADR-019) |
+| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018), the custom exercise rules (`ExerciseCatalogue`, ADR-019) and the template rules (`TemplateList`, ADR-020) |
 | Services | Rep counting, rest alerts |
-| Persistence | Saving and loading workouts and custom exercises behind protocols |
+| Persistence | Saving and loading workouts, custom exercises and templates behind protocols |
 | ViewModels | Screen state, input validation, service calls; input parsing is in `SetInput` and history rules in `WorkoutHistory` (ADR-011) |
 | Views | Layout and display; forward user actions to the ViewModel |
 
@@ -292,12 +292,33 @@ struct RepEvent: Sendable {
 - A new exercise is saved before it can be added to a workout. A failed save is undone in memory and shown as an error.
 - `ExerciseCatalogue`, a pure value type in `WorkoutCore`, holds the rules. Names are trimmed, each run of whitespace becomes one space, and an empty name is rejected; capitals are kept as typed. Duplicates are compared with `lowercased()`, which ignores the device language, against built-in, active and archived exercises, skipping the one being renamed. Accents count as different.
 - Names are checked on create and rename only, never on load or restore, so a new built-in can't make saved data invalid. A name used only by an archived exercise is a separate error, so the UI can offer to restore it.
-- A rename changes the catalogue only. Copies in workouts keep the old name, the workout in progress included.
+- A rename changes the catalogue only. Copies in workouts and templates keep the old name, the workout in progress included.
 - Per-exercise settings and models are found by `ExerciseType.id`, never by name, and every lookup handles an ID with none.
 
 **Alternatives:** IDs made from names (can clash with later built-ins and stop matching after a rename); a field in `workouts.json` (an older build would erase it on its next save); `isArchived` on `ExerciseType` (copied into history, where it goes out of date).
 
 **Consequences:** A freed name can appear in history under two IDs. A rename that changes the movement can't be detected and mixes two movements under one ID.
+
+#### ADR-020: Workout templates
+
+**Status:** In progress
+
+**Context:** A template is a named list of exercises to start a workout from. Its saved format and IDs can't change once released.
+
+**Decision:**
+- Templates are saved in their own file, `templates.json`, behind `TemplateStorage`, under the ADR-008 rules.
+- The file fails independently, with its own saving-off state: if templates can't be read, everything else still works, and if the custom exercises can't be read, templates work from their copies. Changes are made on a copy and kept only if the save succeeds.
+- IDs are UUIDs created once and never shared between templates and workouts, in either direction: a reused `LoggedExercise` ID would let deleting an exercise remove saved sets from another workout. The models' initializers take no ID, so code outside `WorkoutCore` can't pass one in.
+- An entry's optional `restDuration` is in seconds and nil means the global duration (ADR-018). It is clamped when used, never on load. It is in the format from the first version, so adding per-exercise rest doesn't need a new one.
+- Duplicate exercises are allowed. There are no target sets, reps or weights, and no dates. Templates can be permanently deleted, unlike custom exercises, because saved sets never refer to them.
+- `TemplateList`, a pure value type in `WorkoutCore`, holds the rules. Names follow the exercise name rules (ADR-019) but are unique among templates only, and are checked on create and rename only.
+- A template needs at least one exercise when created or changed. One loaded with none is kept and can still be started, so loading never rejects or alters saved data.
+- The current name of an exercise comes from one `ExerciseCatalogue` lookup, by ID only, archived exercises included. An ID that isn't in the catalogue keeps the copy's name. Renames never update template copies, and archived exercises stay in templates.
+- `Workout` doesn't record which template it came from. An optional field can be added if a feature needs it.
+
+**Alternatives:** templates in `workouts.json` or `exercises.json` (one unreadable file would take both down, and an older build would erase them on its next save); only `exerciseID` in a `TemplateExercise` (smaller, but a template would lose its names when the custom exercises can't be read); updating template copies on rename (two files that must be saved together).
+
+**Consequences:** A template's copy can hold an older name, so every screen that shows one must use the lookup. A separate file protects templates only from builds that don't know it exists: an older build that does would still drop fields it doesn't know.
 
 ADR-012 to 017 are proposed; see [ROADMAP.md](ROADMAP.md).
 
@@ -324,5 +345,6 @@ ADR-012 to 017 are proposed; see [ROADMAP.md](ROADMAP.md).
 9. Device testing and TestFlight
 10. Rest timer (ADR-018)
 11. Custom exercises (ADR-019): models, storage and catalogue rules first, then the app
+12. Workout templates (ADR-020): models, storage and list rules first, then the app
 
 V0.2 (Apple Watch): watchOS app, workout session and motion recording, file transfer, replay counter, rep detection, live rep events on the iPhone, range-of-motion validation.
