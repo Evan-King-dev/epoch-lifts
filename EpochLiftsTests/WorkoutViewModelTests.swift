@@ -522,12 +522,27 @@ struct WorkoutViewModelTests {
 
     // MARK: - Pre-fill
 
-    @Test func firstSetStartsWithEmptyBoxes() throws {
+    @Test func firstSetWithNoHistoryStartsWithEmptyBoxes() throws {
         let viewModel = makeViewModel()
         _ = try startWorkoutWithBench(viewModel)
 
         #expect(viewModel.weightText.isEmpty)
         #expect(viewModel.repsText.isEmpty)
+    }
+
+    @Test func firstSetPrefillsWeightAndRepsFromPastWorkout() throws {
+        let pastSet = benchSet(reps: 5, completedAt: fixedDate.addingTimeInterval(-86_400))
+        let past = Workout(
+            startedAt: pastSet.completedAt,
+            endedAt: pastSet.completedAt,
+            exercises: [LoggedExercise(exercise: bench, sets: [pastSet])]
+        )
+        let viewModel = makeViewModel(storage: InMemoryWorkoutStorage(workouts: [past]))
+
+        _ = try startWorkoutWithBench(viewModel)
+
+        #expect(viewModel.weightText == "135")
+        #expect(viewModel.repsText == "5")
     }
 
     @Test func nextSetPrefillsPreviousWeightAndReps() throws {
