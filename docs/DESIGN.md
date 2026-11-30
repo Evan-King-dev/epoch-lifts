@@ -280,7 +280,7 @@ struct RepEvent: Sendable {
 
 #### ADR-019: Custom exercises
 
-**Status:** Accepted (creating exercises built; rename, archive and restore have no UI yet)
+**Status:** Implemented
 
 **Context:** Saved sets refer to an exercise by ID (ADR-006) and keep a copy of it (ADR-007), so a custom exercise's ID and saved format can't change once released.
 

@@ -17,10 +17,9 @@ What comes next, and the design decisions proposed for it. Decisions already in 
 
 In order:
 
-1. Custom exercises (ADR-019).
-2. Workout templates: a named list of exercises; start a workout from one on the home screen; created with "Save as template" from a past workout, which keeps every exercise in order, duplicates included, with an edit screen later; the first set of each exercise pre-fills from the most recent set of that exercise in history (changes ADR-011's pre-fill rule when built); per-exercise rest durations that override the global one (ADR-018).
-3. Exercise history: every past session of one exercise (one per workout, all copies' sets merged in `completedAt` order), "last time" shown inline while logging, PRs and estimated 1RM from individual sets grouped by `ExerciseType.id`; charts after styling starts.
-4. CSV/JSON export via the share sheet.
+1. Workout templates: a named list of exercises; start a workout from one on the home screen; created with "Save as template" from a past workout, which keeps every exercise in order, duplicates included, with an edit screen later; the first set of each exercise pre-fills from the most recent set of that exercise in history (changes ADR-011's pre-fill rule when built); per-exercise rest durations that override the global one (ADR-018).
+2. Exercise history: every past session of one exercise (one per workout, all copies' sets merged in `completedAt` order), "last time" shown inline while logging, PRs and estimated 1RM from individual sets grouped by `ExerciseType.id`; charts after styling starts.
+3. CSV/JSON export via the share sheet.
 
 Later: exercise search and filter, notes, plate calculator, Apple Health export with V0.2.
 

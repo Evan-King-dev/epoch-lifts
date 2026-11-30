@@ -30,6 +30,7 @@ struct ExerciseCatalogueTests {
     @Test func listsSplitByArchived() {
         let catalogue = makeCatalogue()
         #expect(catalogue.availableExercises == [bench, hackSquat])
+        #expect(catalogue.activeCustomExercises == [hackSquat])
         #expect(catalogue.archivedExercises == [cableRow])
     }
 
