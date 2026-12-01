@@ -1,8 +1,8 @@
 import SwiftUI
 import WorkoutCore
 
-/// The start screen: start or resume a workout, start one from a template, and browse and
-/// delete templates and past workouts.
+/// The start screen: start or resume a workout, start one from a template, create, edit and
+/// delete templates, and browse and delete past workouts.
 struct WorkoutListView: View {
     var viewModel: WorkoutViewModel
     var exerciseCatalogue: ExerciseCatalogueViewModel
@@ -11,6 +11,8 @@ struct WorkoutListView: View {
     @State private var isShowingActiveWorkout = false
     @State private var isConfirmingDeleteTemplate = false
     @State private var templateToDelete: WorkoutTemplate?
+    @State private var templateToEdit: WorkoutTemplate?
+    @State private var isShowingNewTemplate = false
 
     var body: some View {
         NavigationStack {
@@ -34,13 +36,18 @@ struct WorkoutListView: View {
                     if let message = templateList.loadErrorMessage {
                         Text(message)
                     } else if templateList.templates.isEmpty {
-                        Text("No templates yet. Save one from a past workout.")
+                        Text("No templates yet. Create one here, or save one from a past workout.")
                     }
                     if let message = templateList.changeErrorMessage {
                         Text(message)
                     }
                     ForEach(templateList.templates) { template in
                         templateRow(template)
+                    }
+                    if templateList.canChangeTemplates {
+                        Button("New template") {
+                            isShowingNewTemplate = true
+                        }
                     }
                 }
 
@@ -92,23 +99,46 @@ struct WorkoutListView: View {
         .sheet(item: editingSetBinding) { _ in
             EditSetView(viewModel: viewModel)
         }
+        // This screen shows the same error, so one left in the form is cleared on closing.
+        .sheet(item: $templateToEdit, onDismiss: { templateList.clearChangeError() }) { template in
+            EditTemplateView(
+                templateList: templateList,
+                exerciseCatalogue: exerciseCatalogue,
+                template: template
+            )
+        }
+        .sheet(isPresented: $isShowingNewTemplate, onDismiss: { templateList.clearChangeError() }) {
+            EditTemplateView(
+                templateList: templateList,
+                exerciseCatalogue: exerciseCatalogue,
+                template: nil
+            )
+        }
     }
 
-    /// A template's name and its exercises' current names, with a button to start a workout
-    /// from it and swipe to delete.
+    /// A template's name and its exercises' current names: tap to edit, a button to start a
+    /// workout from it, and swipe to delete.
     private func templateRow(_ template: WorkoutTemplate) -> some View {
         let exercises = templateList.currentExercises(in: template)
         return HStack {
-            VStack(alignment: .leading) {
-                Text(template.name)
-                Text(exercises.isEmpty ? "No exercises" : exercises.map(\.name).joined(separator: ", "))
+            Button {
+                templateToEdit = template
+            } label: {
+                VStack(alignment: .leading) {
+                    Text(template.name)
+                    Text(exercises.isEmpty ? "No exercises" : exercises.map(\.name).joined(separator: ", "))
+                }
+                // Makes the empty space beside the text tappable too.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
             }
-            Spacer()
+            .buttonStyle(.plain)
+            .accessibilityHint("Edits the template")
             Button("Start") {
                 viewModel.startWorkout(with: exercises)
                 isShowingActiveWorkout = true
             }
-            // Keeps a tap elsewhere on the row from starting the workout.
+            // With the plain style above, keeps each button to its own part of the row.
             .buttonStyle(.borderless)
             .disabled(!viewModel.canStartWorkout)
         }
