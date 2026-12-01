@@ -1,6 +1,7 @@
 /// The top-level structure of the saved templates file.
 struct TemplateFile: Codable {
-    /// Increase when the saved format changes in a way old code cannot read, and add a migration.
+    /// Increase when what this file saves has changed since the last build released to
+    /// TestFlight, once per release (ADR-008).
     static let currentFormatVersion = 1
 
     var formatVersion: Int

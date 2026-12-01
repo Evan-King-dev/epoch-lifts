@@ -167,3 +167,8 @@ func makeTestSettings() -> UserDefaults {
     settings.removePersistentDomain(forName: name)
     return settings
 }
+
+/// Exercises to start a workout with, none with a planned rest.
+func planned(_ exerciseTypes: [ExerciseType]) -> [PlannedExercise] {
+    exerciseTypes.map { PlannedExercise(exercise: $0, restDuration: nil) }
+}

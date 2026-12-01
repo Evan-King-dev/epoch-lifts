@@ -10,10 +10,20 @@ public struct LoggedExercise: Codable, Hashable, Identifiable, Sendable {
     /// Sets in the order they were completed.
     public var sets: [LoggedSet]
 
-    public init(id: UUID = UUID(), exercise: ExerciseType, sets: [LoggedSet] = []) {
+    /// Planned rest after each set, in seconds: not the rest taken. `nil` means the global
+    /// duration. Kept exactly as given: it is clamped when used (ADR-007).
+    public var restDuration: TimeInterval?
+
+    public init(
+        id: UUID = UUID(),
+        exercise: ExerciseType,
+        sets: [LoggedSet] = [],
+        restDuration: TimeInterval? = nil
+    ) {
         self.id = id
         self.exercise = exercise
         self.sets = sets
+        self.restDuration = restDuration
     }
 }
 

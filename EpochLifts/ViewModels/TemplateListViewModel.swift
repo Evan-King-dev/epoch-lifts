@@ -17,7 +17,7 @@ final class TemplateListViewModel {
     private var templateList = TemplateList()
 
     /// All templates, in the user's order. Their exercises are saved copies that can hold
-    /// older names; use `currentExercises(in:)` to show or start one.
+    /// older names; use `plannedExercises(in:)` to show or start one.
     var templates: [WorkoutTemplate] {
         templateList.templates
     }
@@ -57,10 +57,12 @@ final class TemplateListViewModel {
         }
     }
 
-    /// A template's exercises in order with their current names, for showing it or starting a
-    /// workout from it. The saved copies don't change.
-    func currentExercises(in template: WorkoutTemplate) -> [ExerciseType] {
-        template.exercises.map { currentExercise(of: $0) }
+    /// A template's exercises in order with their current names and each entry's rest, for
+    /// showing it or starting a workout from it. The saved copies don't change.
+    func plannedExercises(in template: WorkoutTemplate) -> [PlannedExercise] {
+        template.exercises.map {
+            PlannedExercise(exercise: currentExercise(of: $0), restDuration: $0.restDuration)
+        }
     }
 
     /// An entry's exercise with its current name, for showing a draft that isn't saved yet.

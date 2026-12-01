@@ -168,8 +168,8 @@ final class WorkoutViewModel {
 
     /// Starts a new workout with these exercises, saving once. Unlike `addExercise`, opens no
     /// set. Does nothing if a workout is already in progress (ADR-020).
-    func startWorkout(with exerciseTypes: [ExerciseType]) {
-        guard history.start(with: exerciseTypes, at: now()) else { return }
+    func startWorkout(with plannedExercises: [PlannedExercise]) {
+        guard history.start(with: plannedExercises, at: now()) else { return }
         save()
     }
 

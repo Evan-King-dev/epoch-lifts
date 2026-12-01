@@ -1,7 +1,8 @@
 /// The top-level structure of the saved workouts file.
 struct WorkoutFile: Codable {
-    /// Increase when the saved format changes in a way old code cannot read, and add a migration.
-    static let currentFormatVersion = 1
+    /// Increase when what this file saves has changed since the last build released to
+    /// TestFlight, once per release (ADR-008).
+    static let currentFormatVersion = 2
 
     var formatVersion: Int
     var workouts: [Workout]

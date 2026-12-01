@@ -95,21 +95,21 @@ struct TemplateListViewModelTests {
 
     // MARK: - Current names
 
-    @Test func currentExercisesUseTheLookupInOrderAndKeepDuplicates() {
+    @Test func plannedExercisesUseTheLookupInOrderAndKeepDuplicates() {
         let storage = FailingTemplateStorage(templates: [legDay])
         let viewModel = makeViewModel(storage: storage, currentVersion: lookupWithRenamedSquat())
 
-        #expect(viewModel.currentExercises(in: legDay) == [renamedSquat, bench, renamedSquat])
+        #expect(viewModel.plannedExercises(in: legDay) == planned([renamedSquat, bench, renamedSquat]))
 
         #expect(viewModel.templates == [legDay])
         #expect(storage.saveCallCount == 0)
     }
 
-    @Test func templateWithNoExercisesHasNoCurrentExercises() {
+    @Test func templateWithNoExercisesHasNoPlannedExercises() {
         let empty = WorkoutTemplate(name: "Empty", exercises: [])
         let viewModel = makeViewModel(storage: InMemoryTemplateStorage(templates: [empty]))
         #expect(viewModel.templates == [empty])
-        #expect(viewModel.currentExercises(in: empty).isEmpty)
+        #expect(viewModel.plannedExercises(in: empty).isEmpty)
     }
 
     /// The real lookup: a rename changes what is shown, never the saved copy, and archiving
@@ -120,12 +120,12 @@ struct TemplateListViewModelTests {
         )
         let storage = InMemoryTemplateStorage(templates: [legDay])
         let viewModel = makeViewModel(storage: storage) { catalogue.currentVersion(of: $0) }
-        #expect(viewModel.currentExercises(in: legDay) == [squat, bench, squat])
+        #expect(viewModel.plannedExercises(in: legDay) == planned([squat, bench, squat]))
 
         #expect(catalogue.renameExercise(id: squat.id, to: renamedSquat.name))
         #expect(catalogue.archiveExercise(id: squat.id))
 
-        #expect(viewModel.currentExercises(in: legDay) == [renamedSquat, bench, renamedSquat])
+        #expect(viewModel.plannedExercises(in: legDay) == planned([renamedSquat, bench, renamedSquat]))
         #expect(storage.loadTemplates() == [legDay])
     }
 
@@ -138,12 +138,35 @@ struct TemplateListViewModelTests {
         )
         let workouts = makeWorkoutViewModel()
 
-        workouts.startWorkout(with: viewModel.currentExercises(in: legDay))
+        workouts.startWorkout(with: viewModel.plannedExercises(in: legDay))
 
         let exercises = try #require(workouts.activeWorkout).exercises
         #expect(exercises.map(\.exercise) == [renamedSquat, bench, renamedSquat])
         #expect(Set(exercises.map(\.id)).isDisjoint(with: legDay.exercises.map(\.id)))
         #expect(viewModel.templates == [legDay])
+    }
+
+    /// The entries' order, duplicates and rests are kept, nil and out-of-range values included.
+    @Test func plannedExercisesPairCurrentNamesWithEachEntrysRest() {
+        let template = WorkoutTemplate(
+            name: "Leg Day",
+            exercises: [
+                TemplateExercise(exercise: squat, restDuration: 180),
+                TemplateExercise(exercise: bench),
+                TemplateExercise(exercise: squat, restDuration: -5),
+            ]
+        )
+        let viewModel = makeViewModel(
+            storage: InMemoryTemplateStorage(templates: [template]),
+            currentVersion: lookupWithRenamedSquat()
+        )
+
+        #expect(viewModel.plannedExercises(in: template) == [
+            PlannedExercise(exercise: renamedSquat, restDuration: 180),
+            PlannedExercise(exercise: bench, restDuration: nil),
+            PlannedExercise(exercise: renamedSquat, restDuration: -5),
+        ])
+        #expect(viewModel.templates == [template])
     }
 
     // MARK: - Creating
@@ -369,7 +392,7 @@ struct TemplateListViewModelTests {
     @Test func deletingLeavesAWorkoutStartedFromItUnchanged() {
         let viewModel = makeViewModel(storage: InMemoryTemplateStorage(templates: [legDay]))
         let workouts = makeWorkoutViewModel()
-        workouts.startWorkout(with: viewModel.currentExercises(in: legDay))
+        workouts.startWorkout(with: viewModel.plannedExercises(in: legDay))
         let workoutsBefore = workouts.workouts
 
         #expect(viewModel.deleteTemplate(id: legDay.id))
