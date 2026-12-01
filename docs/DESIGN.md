@@ -159,7 +159,7 @@ Workout                              one gym visit
 - "Logged…" types are what you actually did; `ExerciseType` is the catalogue entry. `RepCountSource` says where a set's rep count came from. Per-rep data (`RepMetrics`, ADR-010) is a separate, later field on `LoggedSet`, not a replacement for it.
 - Models are structs (or enums for fixed value sets), so copies never share state.
 - A `LoggedExercise` stores a copy of its `ExerciseType`, so history keeps the name even if the catalogue changes, and views need no lookup.
-- `LoggedExercise.restDuration` is the planned rest in seconds, not the rest taken. It is copied unchanged from the template entry when a workout starts (ADR-020), and clamped when used, never when stored. Nil means the global duration (ADR-018): exercises added by hand and workouts saved before the field existed. Logging, editing or deleting sets, adjusting a running rest and changing the global duration never change it.
+- `LoggedExercise.restDuration` is the planned rest in seconds, not the rest taken. It is copied unchanged from the template entry when a workout starts (ADR-020), and clamped when used, never when stored. Nil means the global duration (ADR-018): exercises added by hand, template entries with no rest of their own, and workouts saved before the field existed. Logging, editing or deleting sets, adjusting a running rest and changing the global duration never change it.
 - `weightLb` of 0 means bodyweight.
 - `Workout.endedAt` is nil while the workout is in progress. `isActive` and `totalSets` are computed. `duration(now:)` takes the current time as a parameter so it can be tested.
 - Workouts, logged exercises and sets use UUIDs generated once at creation. Only catalogue exercises need stable IDs (ADR-006).
@@ -188,7 +188,7 @@ Workout                              one gym visit
 - Raw sensor recordings are separate files referenced by ID, not stored in the workout JSON.
 - The storage code lives in `WorkoutCore`, so its tests run on the Mac with `swift test` and the Watch can reuse it.
 - The API is synchronous (`loadWorkouts() throws`, `saveWorkouts(_:) throws`) and saves the whole history at once. The file is small, so this is fast enough on the main thread. If the history grows large, the protocol becomes `async`.
-- A missing file loads as an empty list. A corrupt file, or one with a newer `formatVersion`, throws and is left untouched.
+- A missing file loads as an empty list. A corrupt file, or one with a newer `formatVersion`, throws and is left untouched. For a newer `formatVersion` the app says the data is from a newer version and to update the app; saving stays off either way, for that file only.
 - Saves are atomic: the file is written in full to a temporary location, then swapped in.
 
 **Consequences:** An older build can't load a file saved in a newer format, so nothing logged on it is saved; the fix is a new build. A database such as SwiftData would only be worth it if history becomes too large to load and save whole, or needs queries; that would change the protocol, not just add an implementation.
@@ -274,7 +274,8 @@ struct RepEvent: Sendable {
 - `RestTimer` is a pure value type in `WorkoutCore` that stores when the rest started and ends, never a ticking count. `WorkoutViewModel` owns it.
 - The alert goes through a `RestAlert` protocol in `WorkoutCore`. `NotificationRestAlert` (a local notification with sound, also shown while the app is open) is wired in the composition root; tests use a recording fake. The Watch adds its own implementation.
 - Notification permission is asked the first time a rest is scheduled. If it is denied, the countdown is shown in the app only.
-- One rest duration for every exercise, kept in `UserDefaults`, not in the workouts file. Per-exercise rest comes with templates.
+- A rest lasts as long as the exercise's own `restDuration` (ADR-007), clamped to the allowed range, otherwise the global duration, which is kept in `UserDefaults`, not in the workouts file. Both are read when the set is saved. One function on `LoggedExercise` in `WorkoutCore` decides, for the timer and the workout screen alike.
+- An exercise's rest is set in a template (ADR-020), never mid-workout. Adjusting a running rest changes neither the exercise's value nor the global one. The workout screen shows which duration applies to each exercise.
 - Rest state is never saved: if the app is closed mid-rest, the scheduled notification still fires.
 
 **Alternatives:** timer logic in the ViewModel only (simpler today, but the Watch would rewrite and retest it); the view scheduling notifications itself (no protocol, but untested logic in a view); a duration on `ExerciseType` (a model change for a choice that belongs to a workout plan).
@@ -304,7 +305,7 @@ struct RepEvent: Sendable {
 
 #### ADR-020: Workout templates
 
-**Status:** In progress
+**Status:** Implemented
 
 **Context:** A template is a named list of exercises to start a workout from. Its saved format and IDs can't change once released.
 
@@ -312,14 +313,14 @@ struct RepEvent: Sendable {
 - Templates are saved in their own file, `templates.json`, behind `TemplateStorage`, under the ADR-008 rules.
 - The file fails independently, with its own saving-off state: if templates can't be read, everything else still works, and if the custom exercises can't be read, templates work from their copies. Changes are made on a copy and kept only if the save succeeds.
 - IDs are UUIDs created once and never shared between templates and workouts, in either direction: a reused `LoggedExercise` ID would let deleting an exercise remove saved sets from another workout. The models' initializers take no ID, so code outside `WorkoutCore` can't pass one in.
-- An entry's optional `restDuration` is in seconds and nil means the global duration (ADR-018). It is clamped when used, never on load. It is in the format from the first version, so adding per-exercise rest doesn't need a new one.
+- An entry's optional `restDuration` is in seconds and nil means the global duration (ADR-018). It is clamped when used, never on load. It is in the format from the first version, so per-exercise rest needed no new one. The edit screen changes it only when its control is used, so an out-of-range stored value survives other edits.
 - Duplicate exercises are allowed. There are no target sets, reps or weights, and no dates. Templates can be permanently deleted, unlike custom exercises, because saved sets never refer to them.
 - `TemplateList`, a pure value type in `WorkoutCore`, holds the rules. Names follow the exercise name rules (ADR-019) but are unique among templates only, and are checked on create and rename only.
 - A template needs at least one exercise when created or changed. One loaded with none is kept and can still be started, so loading never rejects or alters saved data.
 - The current name of an exercise comes from one `ExerciseCatalogue` lookup, by ID only, archived exercises included. An ID that isn't in the catalogue keeps the copy's name. Renames never update template copies, and archived exercises stay in templates. The lookup is used to show a template, to start one, and by "Save as template" before storing.
 - `TemplateListViewModel` gets the lookup as a function from the composition root, so it doesn't depend on `ExerciseCatalogueViewModel`.
 - Starting is one `WorkoutHistory` operation and one save. It takes `PlannedExercise` values (an exercise already looked up, and its rest), never `TemplateExercise` values or IDs, so `WorkoutHistory` knows nothing about templates or the catalogue, and it makes every `LoggedExercise` itself. Order, duplicates and rests are kept. It does nothing if a workout is active, and opens no set. If the save fails, the workout carries on in memory with the error shown.
-- "Save as template" works on ended workouts only and keeps every exercise in order, including duplicates and those with no sets.
+- "Save as template" works on ended workouts only and keeps every exercise in order, including duplicates and those with no sets. Each stored rest is copied back unchanged, nil included.
 - `Workout` doesn't record which template it came from. An optional field can be added if a feature needs it.
 
 **Alternatives:** templates in `workouts.json` or `exercises.json` (one unreadable file would take both down, and an older build would erase them on its next save); only `exerciseID` in a `TemplateExercise` (smaller, but a template would lose its names when the custom exercises can't be read); updating template copies on rename (two files that must be saved together).
