@@ -135,7 +135,7 @@ struct WorkoutHistoryTests {
         let workout = try #require(history.activeWorkout)
         #expect(workout.startedAt == start)
         #expect(workout.exercises.map(\.exercise) == [squat, bench, squat])
-        #expect(workout.exercises.allSatisfy(\.sets.isEmpty))
+        #expect(workout.exercises.allSatisfy { $0.sets.isEmpty })
     }
 
     /// A reused exercise ID would let deleting an exercise remove another workout's sets.
