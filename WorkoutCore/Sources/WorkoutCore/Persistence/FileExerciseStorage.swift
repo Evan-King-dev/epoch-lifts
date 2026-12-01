@@ -12,35 +12,21 @@ public struct FileExerciseStorage: ExerciseStorage {
         self.fileURL = fileURL
     }
 
+    private var file: VersionedJSONFile<ExerciseFile> {
+        VersionedJSONFile(
+            fileURL: fileURL,
+            currentFormatVersion: ExerciseFile.currentFormatVersion,
+            newerVersionError: { ExerciseStorageError.unsupportedFormatVersion($0) }
+        )
+    }
+
     public func loadCustomExercises() throws -> [CustomExercise] {
-        guard FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)) else {
-            return []
-        }
-
-        let data = try Data(contentsOf: fileURL)
-        let decoder = JSONDecoder()
-
-        let header = try decoder.decode(ExerciseFileHeader.self, from: data)
-        guard header.formatVersion <= ExerciseFile.currentFormatVersion else {
-            throw ExerciseStorageError.unsupportedFormatVersion(header.formatVersion)
-        }
-
-        return try decoder.decode(ExerciseFile.self, from: data).customExercises
+        try file.load()?.customExercises ?? []
     }
 
     /// Writes to a temporary file and then replaces the old one, so a failed save
     /// never leaves a partially written file.
     public func saveCustomExercises(_ customExercises: [CustomExercise]) throws {
-        let file = ExerciseFile(formatVersion: ExerciseFile.currentFormatVersion, customExercises: customExercises)
-
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(file)
-
-        try FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try data.write(to: fileURL, options: .atomic)
+        try file.save(ExerciseFile(formatVersion: ExerciseFile.currentFormatVersion, customExercises: customExercises))
     }
 }

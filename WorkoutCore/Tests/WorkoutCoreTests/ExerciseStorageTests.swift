@@ -101,7 +101,23 @@ struct FileExerciseStorageTests {
         #expect(try FileExerciseStorage(fileURL: file).loadCustomExercises() == sampleExercises)
     }
 
-    @Test(arguments: ["not json", "", #"{"formatVersion": 1}"#, #"{"customExercises": []}"#])
+    /// The last three are partial: an entry with no `exercise`, an entry with no `isArchived`, and
+    /// an exercise with no `name`.
+    @Test(arguments: [
+        "not json",
+        "",
+        #"{"formatVersion": 1}"#,
+        #"{"customExercises": []}"#,
+        #"{"formatVersion": 1, "customExercises": [{"isArchived": false}]}"#,
+        """
+        {"formatVersion": 1, "customExercises": [
+        {"exercise": {"id": "custom-6f1c1c1e-0a53-4c58-9d8b-0d7a3f6f2b10", "name": "Hack Squat"}}]}
+        """,
+        """
+        {"formatVersion": 1, "customExercises": [
+        {"exercise": {"id": "custom-6f1c1c1e-0a53-4c58-9d8b-0d7a3f6f2b10"}, "isArchived": false}]}
+        """,
+    ])
     func corruptFileThrowsAndIsLeftUnchanged(contents: String) throws {
         let (folder, file) = makeTemporaryFileURL()
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -12,35 +12,21 @@ public struct FileWorkoutStorage: WorkoutStorage {
         self.fileURL = fileURL
     }
 
+    private var file: VersionedJSONFile<WorkoutFile> {
+        VersionedJSONFile(
+            fileURL: fileURL,
+            currentFormatVersion: WorkoutFile.currentFormatVersion,
+            newerVersionError: { WorkoutStorageError.unsupportedFormatVersion($0) }
+        )
+    }
+
     public func loadWorkouts() throws -> [Workout] {
-        guard FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)) else {
-            return []
-        }
-
-        let data = try Data(contentsOf: fileURL)
-        let decoder = JSONDecoder()
-
-        let header = try decoder.decode(WorkoutFileHeader.self, from: data)
-        guard header.formatVersion <= WorkoutFile.currentFormatVersion else {
-            throw WorkoutStorageError.unsupportedFormatVersion(header.formatVersion)
-        }
-
-        return try decoder.decode(WorkoutFile.self, from: data).workouts
+        try file.load()?.workouts ?? []
     }
 
     /// Writes to a temporary file and then replaces the old one, so a failed save
     /// never leaves a partially written file.
     public func saveWorkouts(_ workouts: [Workout]) throws {
-        let file = WorkoutFile(formatVersion: WorkoutFile.currentFormatVersion, workouts: workouts)
-
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(file)
-
-        try FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try data.write(to: fileURL, options: .atomic)
+        try file.save(WorkoutFile(formatVersion: WorkoutFile.currentFormatVersion, workouts: workouts))
     }
 }

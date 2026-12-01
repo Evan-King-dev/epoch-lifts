@@ -7,8 +7,3 @@ struct TemplateFile: Codable {
     var formatVersion: Int
     var templates: [WorkoutTemplate]
 }
-
-/// Decodes only `formatVersion`, so the version can be checked before decoding the rest.
-struct TemplateFileHeader: Decodable {
-    var formatVersion: Int
-}
