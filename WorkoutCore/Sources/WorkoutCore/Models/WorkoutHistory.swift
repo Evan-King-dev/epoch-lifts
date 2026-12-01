@@ -77,8 +77,18 @@ public struct WorkoutHistory: Equatable, Sendable {
     /// - Returns: `false`, changing nothing, if a workout is already in progress.
     @discardableResult
     public mutating func start(at date: Date) -> Bool {
+        start(with: [], at: date)
+    }
+
+    /// Starts a new workout at `date` with these exercises, in order, duplicates kept and with
+    /// no sets. Takes exercise types, so each `LoggedExercise` is made here with a new ID
+    /// (ADR-020).
+    /// - Returns: `false`, changing nothing, if a workout is already in progress.
+    @discardableResult
+    public mutating func start(with exerciseTypes: [ExerciseType], at date: Date) -> Bool {
         guard activeWorkoutIndex == nil else { return false }
-        workouts.append(Workout(startedAt: date))
+        let exercises = exerciseTypes.map { LoggedExercise(exercise: $0) }
+        workouts.append(Workout(startedAt: date, exercises: exercises))
         return true
     }
 

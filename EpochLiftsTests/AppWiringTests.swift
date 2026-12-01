@@ -42,7 +42,64 @@ struct AppWiringTests {
         #expect(reloaded.availableExercises.last == created)
     }
 
-    // MARK: - The two files fail independently (ADR-019)
+    @Test func createdTemplateIsSavedToTemplatesJSONAndReloaded() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let viewModel = EpochLiftsApp.makeTemplateListViewModel(storageFolder: folder, currentVersion: { $0 })
+        #expect(viewModel.createTemplate(name: "Push Day", from: Self.endedWorkout))
+
+        let fileURL = folder.appending(path: "templates.json")
+        #expect(FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)))
+
+        let reloaded = EpochLiftsApp.makeTemplateListViewModel(storageFolder: folder, currentVersion: { $0 })
+        #expect(reloaded.templates == viewModel.templates)
+    }
+
+    // MARK: - The three files fail independently (ADR-019, ADR-020)
+
+    @Test func unreadableTemplatesFileDoesNotAffectWorkoutsOrExercises() throws {
+        let folder = try makeFolder(withUnreadableFile: "templates.json")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let templateList = EpochLiftsApp.makeTemplateListViewModel(storageFolder: folder, currentVersion: { $0 })
+        let exerciseCatalogue = EpochLiftsApp.makeExerciseCatalogueViewModel(storageFolder: folder)
+        let workouts = EpochLiftsApp.makeWorkoutViewModel(storageFolder: folder)
+        #expect(templateList.loadErrorMessage != nil)
+        #expect(exerciseCatalogue.loadErrorMessage == nil)
+        #expect(workouts.storageErrorMessage == nil)
+
+        #expect(!templateList.createTemplate(name: "Push Day", from: Self.endedWorkout))
+        let created = try #require(exerciseCatalogue.createExercise(name: "Smith Squat"))
+        workouts.startWorkout(with: [created])
+        #expect(workouts.storageErrorMessage == nil)
+
+        let reloadedWorkouts = EpochLiftsApp.makeWorkoutViewModel(storageFolder: folder)
+        #expect(reloadedWorkouts.activeWorkout?.exercises.map(\.exercise) == [created])
+        let reloadedCatalogue = EpochLiftsApp.makeExerciseCatalogueViewModel(storageFolder: folder)
+        #expect(reloadedCatalogue.activeCustomExercises == [created])
+        #expect(try Data(contentsOf: folder.appending(path: "templates.json")) == Self.unreadableData)
+    }
+
+    /// Templates work from their own copies of the exercises.
+    @Test(arguments: ["exercises.json", "workouts.json"])
+    func unreadableOtherFileDoesNotAffectTemplates(fileName: String) throws {
+        let folder = try makeFolder(withUnreadableFile: fileName)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let exerciseCatalogue = EpochLiftsApp.makeExerciseCatalogueViewModel(storageFolder: folder)
+        let templateList = EpochLiftsApp.makeTemplateListViewModel(
+            storageFolder: folder,
+            currentVersion: { exerciseCatalogue.currentVersion(of: $0) }
+        )
+        #expect(templateList.loadErrorMessage == nil)
+
+        #expect(templateList.createTemplate(name: "Push Day", from: Self.endedWorkout))
+
+        let template = try #require(templateList.templates.first)
+        #expect(templateList.currentExercises(in: template) == Self.endedWorkout.exercises.map(\.exercise))
+        #expect(try Data(contentsOf: folder.appending(path: fileName)) == Self.unreadableData)
+    }
 
     @Test func unreadableExercisesFileDoesNotAffectWorkouts() throws {
         let folder = try makeFolder(withUnreadableFile: "exercises.json")
@@ -75,6 +132,13 @@ struct AppWiringTests {
         #expect(exerciseCatalogue.createExercise(name: "Smith Squat") != nil)
         #expect(try Data(contentsOf: folder.appending(path: "workouts.json")) == Self.unreadableData)
     }
+
+    /// An ended workout with a custom exercise that no catalogue in these tests holds.
+    private static let endedWorkout = Workout(
+        startedAt: Date(timeIntervalSince1970: 1_800_000_000),
+        endedAt: Date(timeIntervalSince1970: 1_800_001_200),
+        exercises: [LoggedExercise(exercise: ExerciseType(id: "custom-hack-squat", name: "Hack Squat"))]
+    )
 
     private static let unreadableData = Data("not json".utf8)
 

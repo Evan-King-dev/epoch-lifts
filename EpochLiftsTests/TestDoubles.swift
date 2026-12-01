@@ -49,6 +49,8 @@ final class FailingWorkoutStorage: WorkoutStorage {
     /// Settable so a test can make one save fail and the next succeed.
     var saveFails: Bool
     private(set) var saveCallCount = 0
+    /// The workouts from the last successful save, or `nil` if there was none.
+    private(set) var savedWorkouts: [Workout]?
 
     init(loadFails: Bool = false, saveFails: Bool = false) {
         self.loadFails = loadFails
@@ -63,6 +65,7 @@ final class FailingWorkoutStorage: WorkoutStorage {
     func saveWorkouts(_ workouts: [Workout]) throws {
         saveCallCount += 1
         if saveFails { throw StorageFailure() }
+        savedWorkouts = workouts
     }
 }
 
@@ -94,6 +97,37 @@ final class FailingExerciseStorage: ExerciseStorage {
         onSave?()
         if saveFails { throw StorageFailure() }
         self.customExercises = customExercises
+    }
+}
+
+/// Template storage that can be made to fail, for testing error handling.
+final class FailingTemplateStorage: TemplateStorage {
+    struct StorageFailure: Error {}
+
+    private(set) var templates: [WorkoutTemplate]
+    let loadFails: Bool
+    /// Settable so a test can make one save fail and the next succeed.
+    var saveFails: Bool
+    /// Called at the start of each save, before anything is stored.
+    var onSave: (() -> Void)?
+    private(set) var saveCallCount = 0
+
+    init(templates: [WorkoutTemplate] = [], loadFails: Bool = false, saveFails: Bool = false) {
+        self.templates = templates
+        self.loadFails = loadFails
+        self.saveFails = saveFails
+    }
+
+    func loadTemplates() throws -> [WorkoutTemplate] {
+        if loadFails { throw StorageFailure() }
+        return templates
+    }
+
+    func saveTemplates(_ templates: [WorkoutTemplate]) throws {
+        saveCallCount += 1
+        onSave?()
+        if saveFails { throw StorageFailure() }
+        self.templates = templates
     }
 }
 

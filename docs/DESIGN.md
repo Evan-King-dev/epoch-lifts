@@ -313,7 +313,10 @@ struct RepEvent: Sendable {
 - Duplicate exercises are allowed. There are no target sets, reps or weights, and no dates. Templates can be permanently deleted, unlike custom exercises, because saved sets never refer to them.
 - `TemplateList`, a pure value type in `WorkoutCore`, holds the rules. Names follow the exercise name rules (ADR-019) but are unique among templates only, and are checked on create and rename only.
 - A template needs at least one exercise when created or changed. One loaded with none is kept and can still be started, so loading never rejects or alters saved data.
-- The current name of an exercise comes from one `ExerciseCatalogue` lookup, by ID only, archived exercises included. An ID that isn't in the catalogue keeps the copy's name. Renames never update template copies, and archived exercises stay in templates.
+- The current name of an exercise comes from one `ExerciseCatalogue` lookup, by ID only, archived exercises included. An ID that isn't in the catalogue keeps the copy's name. Renames never update template copies, and archived exercises stay in templates. The lookup is used to show a template, to start one, and by "Save as template" before storing.
+- `TemplateListViewModel` gets the lookup as a function from the composition root, so it doesn't depend on `ExerciseCatalogueViewModel`.
+- Starting is one `WorkoutHistory` operation and one save. It takes `ExerciseType` values already looked up, never `TemplateExercise` values, so `WorkoutHistory` knows nothing about templates or the catalogue, and it makes every `LoggedExercise` itself. Order and duplicates are kept. It does nothing if a workout is active, and opens no set. If the save fails, the workout carries on in memory with the error shown.
+- "Save as template" works on ended workouts only and keeps every exercise in order, including duplicates and those with no sets.
 - `Workout` doesn't record which template it came from. An optional field can be added if a feature needs it.
 
 **Alternatives:** templates in `workouts.json` or `exercises.json` (one unreadable file would take both down, and an older build would erase them on its next save); only `exerciseID` in a `TemplateExercise` (smaller, but a template would lose its names when the custom exercises can't be read); updating template copies on rename (two files that must be saved together).

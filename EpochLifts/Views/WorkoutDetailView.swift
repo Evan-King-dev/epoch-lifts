@@ -1,13 +1,16 @@
 import SwiftUI
 import WorkoutCore
 
-/// A past workout: its date, duration, and each exercise's sets, with swipe to delete.
+/// A past workout: its date, duration, and each exercise's sets, with swipe to delete, and
+/// saving it as a template.
 /// Looks the workout up by ID so it always shows the latest data, and closes itself if the
 /// workout is deleted (for example, when its last set is removed).
 struct WorkoutDetailView: View {
     var viewModel: WorkoutViewModel
+    var templateList: TemplateListViewModel
     let workoutID: UUID
 
+    @State private var isShowingSaveAsTemplate = false
     @State private var isConfirmingDeleteExercise = false
     @State private var exerciseToDelete: LoggedExercise?
     @Environment(\.dismiss) private var dismiss
@@ -39,12 +42,25 @@ struct WorkoutDetailView: View {
                         LoggedSetRows(viewModel: viewModel, exercise: exercise)
                     }
                 }
+
+                if templateList.canChangeTemplates {
+                    Section {
+                        Button("Save as template") {
+                            isShowingSaveAsTemplate = true
+                        }
+                    }
+                }
             }
         }
         .navigationTitle("Workout")
         .onChange(of: workout == nil) { _, isDeleted in
             if isDeleted {
                 dismiss()
+            }
+        }
+        .sheet(isPresented: $isShowingSaveAsTemplate) {
+            if let workout {
+                SaveAsTemplateView(templateList: templateList, workout: workout)
             }
         }
         .confirmationDialog(
@@ -80,6 +96,7 @@ struct WorkoutDetailView: View {
     NavigationStack {
         WorkoutDetailView(
             viewModel: WorkoutViewModel(storage: storage, repCounter: ManualRepCounter(), restAlert: SilentRestAlert()),
+            templateList: TemplateListViewModel(storage: InMemoryTemplateStorage(), currentVersion: { $0 }),
             workoutID: past.id
         )
     }
