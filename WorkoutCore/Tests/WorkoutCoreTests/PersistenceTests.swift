@@ -5,14 +5,16 @@ import WorkoutCore
 private let start = Date(timeIntervalSince1970: 1_800_000_000)
 private let oneHourLater = start.addingTimeInterval(3600)
 
-/// One finished workout with sets from two sources, and one active workout.
+/// One finished workout with sets from two sources, and one active workout. The exercise has
+/// a rest duration, so every key is saved.
 private func sampleWorkouts() -> [Workout] {
     let bench = LoggedExercise(
         exercise: ExerciseType.defaults[0],
         sets: [
             LoggedSet(reps: 8, weightLb: 135, completedAt: start, repSource: .manual),
             LoggedSet(reps: 6, weightLb: 22.5, completedAt: oneHourLater, repSource: .watch),
-        ]
+        ],
+        restDuration: 90
     )
     return [
         Workout(startedAt: start, endedAt: oneHourLater, exercises: [bench]),
@@ -104,8 +106,9 @@ struct FileWorkoutStorageTests {
         #expect(try storage.loadWorkouts().isEmpty)
     }
 
-    /// Keys are permanent once released (ADR-007). The first workout has ended because a nil
-    /// `endedAt` is left out of the file, which would hide a changed key.
+    /// Keys are permanent once released (ADR-007). The first workout has ended and its exercise
+    /// has a rest duration because a nil value is left out of the file, which would hide a
+    /// changed key.
     @Test func savedFileHasExactKeys() throws {
         let (folder, file) = makeTemporaryFileURL()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -116,7 +119,7 @@ struct FileWorkoutStorageTests {
         let object = try JSONSerialization.jsonObject(with: Data(contentsOf: file))
         let json = try #require(object as? [String: Any])
         #expect(Set(json.keys) == ["formatVersion", "workouts"])
-        #expect(json["formatVersion"] as? Int == 1)
+        #expect(json["formatVersion"] as? Int == 2)
 
         let workout = try #require((json["workouts"] as? [[String: Any]])?.first)
         #expect(Set(workout.keys) == ["id", "startedAt", "endedAt", "exercises"])
@@ -125,8 +128,9 @@ struct FileWorkoutStorageTests {
         #expect(workout["endedAt"] as? Double == oneHourLater.timeIntervalSinceReferenceDate)
 
         let loggedExercise = try #require((workout["exercises"] as? [[String: Any]])?.first)
-        #expect(Set(loggedExercise.keys) == ["id", "exercise", "sets"])
+        #expect(Set(loggedExercise.keys) == ["id", "exercise", "sets", "restDuration"])
         #expect(loggedExercise["id"] as? String == workouts[0].exercises[0].id.uuidString)
+        #expect(loggedExercise["restDuration"] as? Double == 90)
 
         let exercise = try #require(loggedExercise["exercise"] as? [String: String])
         #expect(exercise == ["id": "bench-press", "name": "Bench Press"])
@@ -142,7 +146,8 @@ struct FileWorkoutStorageTests {
     }
 
     /// A literal version 1 file. Every later version of the app must still decode it. Dates
-    /// are in seconds since 2001-01-01. The second workout has no `endedAt`.
+    /// are in seconds since 2001-01-01. The second workout has no `endedAt`, and version 1 has
+    /// no `restDuration`.
     @Test func version1FileStillDecodes() throws {
         let (folder, file) = makeTemporaryFileURL()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -160,6 +165,7 @@ struct FileWorkoutStorageTests {
         let loggedExercise = ended.exercises[0]
         #expect(loggedExercise.id.uuidString == "A1B2C3D4-0000-4000-8000-000000000002")
         #expect(loggedExercise.exercise == ExerciseType(id: "bench-press", name: "Bench Press"))
+        #expect(loggedExercise.restDuration == nil)
         try #require(loggedExercise.sets.count == 1)
         let set = loggedExercise.sets[0]
         #expect(set.id.uuidString == "A1B2C3D4-0000-4000-8000-000000000003")
@@ -173,6 +179,37 @@ struct FileWorkoutStorageTests {
         #expect(active.startedAt == oneHourLater)
         #expect(active.endedAt == nil)
         #expect(active.exercises.isEmpty)
+    }
+
+    /// Version 1 needs no migration: only a save moves the file to version 2 (ADR-008).
+    @Test func version1FileIsOnlyRewrittenByTheNextSave() throws {
+        let (folder, file) = makeTemporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let version1 = Data(version1JSON.utf8)
+        try version1.write(to: file)
+        let storage = FileWorkoutStorage(fileURL: file)
+
+        let workouts = try storage.loadWorkouts()
+        #expect(try Data(contentsOf: file) == version1)
+
+        try storage.saveWorkouts(workouts)
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        #expect(json?["formatVersion"] as? Int == 2)
+        #expect(try storage.loadWorkouts() == workouts)
+    }
+
+    /// Rest is clamped when used, never when saved or loaded.
+    @Test(arguments: [nil, -5, 0, 60.5, 100_000])
+    func restDurationSurvivesARoundTripUnchanged(seconds: TimeInterval?) throws {
+        let (folder, file) = makeTemporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let bench = LoggedExercise(exercise: ExerciseType.defaults[0], restDuration: seconds)
+        let storage = FileWorkoutStorage(fileURL: file)
+
+        try storage.saveWorkouts([Workout(startedAt: start, exercises: [bench])])
+
+        #expect(try storage.loadWorkouts().first?.exercises.first?.restDuration == seconds)
     }
 
     /// The last three are partial: a workout with no `exercises`, an exercise with no `sets`, and
@@ -209,15 +246,18 @@ struct FileWorkoutStorageTests {
         #expect(try Data(contentsOf: file) == corrupt)
     }
 
-    @Test func newerFormatVersionThrows() throws {
+    /// The contents don't match version 2, so this also checks the version is read first.
+    @Test func newerFormatVersionThrowsAndIsLeftUnchanged() throws {
         let (folder, file) = makeTemporaryFileURL()
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(#"{"formatVersion": 2, "workouts": []}"#.utf8).write(to: file)
+        let newer = Data(#"{"formatVersion": 3, "workouts": {}}"#.utf8)
+        try newer.write(to: file)
 
-        #expect(throws: WorkoutStorageError.unsupportedFormatVersion(2)) {
+        #expect(throws: WorkoutStorageError.unsupportedFormatVersion(3)) {
             try FileWorkoutStorage(fileURL: file).loadWorkouts()
         }
+        #expect(try Data(contentsOf: file) == newer)
     }
 
     /// A read-only folder blocks the temporary file an atomic save needs, while the old file
