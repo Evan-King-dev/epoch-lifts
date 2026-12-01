@@ -17,7 +17,7 @@ What comes next, and the design decisions proposed for it. Decisions already in 
 
 In order:
 
-1. Workout templates: a named list of exercises; start a workout from one on the home screen; created with "Save as template" from a past workout, which keeps every exercise in order, duplicates included, with an edit screen later; per-exercise rest durations that override the global one (ADR-018).
+1. Workout templates: a named list of exercises; start a workout from one on the home screen; created from scratch or with "Save as template" from a past workout, which keeps every exercise in order, duplicates included; an edit screen; per-exercise rest durations that override the global one (ADR-018).
 2. Exercise history: every past session of one exercise (one per workout, all copies' sets merged in `completedAt` order), "last time" shown inline while logging, PRs and estimated 1RM from individual sets grouped by `ExerciseType.id`; charts after styling starts.
 3. CSV/JSON export via the share sheet.
 
