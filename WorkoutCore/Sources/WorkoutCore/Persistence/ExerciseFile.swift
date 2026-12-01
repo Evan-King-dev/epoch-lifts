@@ -7,8 +7,3 @@ struct ExerciseFile: Codable {
     var formatVersion: Int
     var customExercises: [CustomExercise]
 }
-
-/// Decodes only `formatVersion`, so the version can be checked before decoding the rest.
-struct ExerciseFileHeader: Decodable {
-    var formatVersion: Int
-}

@@ -12,35 +12,21 @@ public struct FileTemplateStorage: TemplateStorage {
         self.fileURL = fileURL
     }
 
+    private var file: VersionedJSONFile<TemplateFile> {
+        VersionedJSONFile(
+            fileURL: fileURL,
+            currentFormatVersion: TemplateFile.currentFormatVersion,
+            newerVersionError: { TemplateStorageError.unsupportedFormatVersion($0) }
+        )
+    }
+
     public func loadTemplates() throws -> [WorkoutTemplate] {
-        guard FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)) else {
-            return []
-        }
-
-        let data = try Data(contentsOf: fileURL)
-        let decoder = JSONDecoder()
-
-        let header = try decoder.decode(TemplateFileHeader.self, from: data)
-        guard header.formatVersion <= TemplateFile.currentFormatVersion else {
-            throw TemplateStorageError.unsupportedFormatVersion(header.formatVersion)
-        }
-
-        return try decoder.decode(TemplateFile.self, from: data).templates
+        try file.load()?.templates ?? []
     }
 
     /// Writes to a temporary file and then replaces the old one, so a failed save
     /// never leaves a partially written file.
     public func saveTemplates(_ templates: [WorkoutTemplate]) throws {
-        let file = TemplateFile(formatVersion: TemplateFile.currentFormatVersion, templates: templates)
-
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(file)
-
-        try FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try data.write(to: fileURL, options: .atomic)
+        try file.save(TemplateFile(formatVersion: TemplateFile.currentFormatVersion, templates: templates))
     }
 }
