@@ -25,7 +25,7 @@ final class TemplateListViewModel {
     /// False after a failed load, so unreadable templates are never overwritten (ADR-008).
     private(set) var canChangeTemplates = true
 
-    /// Shown when the saved templates couldn't be read.
+    /// Shown when the saved templates couldn't be read, saying so if they are from a newer version of the app.
     private(set) var loadErrorMessage: String?
 
     /// Why the last change wasn't made: it broke a template rule or couldn't be saved.
@@ -33,6 +33,8 @@ final class TemplateListViewModel {
 
     private static let cannotReadMessage =
         "Your templates couldn't be read, so they can't be created, changed or deleted. Workouts and exercises still work."
+    private static let newerVersionMessage =
+        "Your templates are from a newer version of the app. Update the app to see them. They can't be created, changed or deleted. Workouts and exercises still work."
     private static let cannotSaveMessage = "The change couldn't be saved. Try again."
 
     private let storage: any TemplateStorage
@@ -53,7 +55,11 @@ final class TemplateListViewModel {
         } catch {
             logger.error("Loading templates failed: \(String(describing: error), privacy: .public)")
             canChangeTemplates = false
-            loadErrorMessage = Self.cannotReadMessage
+            if case TemplateStorageError.unsupportedFormatVersion = error {
+                loadErrorMessage = Self.newerVersionMessage
+            } else {
+                loadErrorMessage = Self.cannotReadMessage
+            }
         }
     }
 
@@ -73,7 +79,12 @@ final class TemplateListViewModel {
 
     /// Whether a draft is complete enough to try saving. The other name rules are checked on save.
     func canSave(name: String, exercises: [TemplateExercise]) -> Bool {
-        canChangeTemplates && name.contains { !$0.isWhitespace } && !exercises.isEmpty
+        canChangeTemplates && !isNameEmpty(name) && !exercises.isEmpty
+    }
+
+    /// Whether a typed name is empty or only spaces.
+    func isNameEmpty(_ name: String) -> Bool {
+        name.allSatisfy(\.isWhitespace)
     }
 
     // MARK: - Changing templates
@@ -82,14 +93,16 @@ final class TemplateListViewModel {
     // failed save leaves nothing to undo.
 
     /// Creates a template from an ended workout and saves it. Keeps every exercise in order
-    /// with its current name, including duplicates and those with no sets.
+    /// with its current name and its stored rest, including duplicates and those with no sets.
     /// - Returns: Whether it was created. `false` leaves the templates unchanged: the workout
     ///   is still in progress, a template rule was broken, or it couldn't be saved.
     func createTemplate(name: String, from workout: Workout) -> Bool {
         guard !workout.isActive else { return false }
 
         // New entries, so no ID is shared with the workout.
-        let exercises = workout.exercises.map { TemplateExercise(exercise: currentVersion($0.exercise)) }
+        let exercises = workout.exercises.map {
+            TemplateExercise(exercise: currentVersion($0.exercise), restDuration: $0.restDuration)
+        }
         return createTemplate(name: name, exercises: exercises)
     }
 
@@ -154,7 +167,7 @@ final class TemplateListViewModel {
     /// Whether changes can be saved. Shows why not after a failed load.
     private func checkCanChange() -> Bool {
         if !canChangeTemplates {
-            changeErrorMessage = Self.cannotReadMessage
+            changeErrorMessage = loadErrorMessage
         }
         return canChangeTemplates
     }

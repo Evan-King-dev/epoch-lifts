@@ -6,6 +6,7 @@
 public protocol WorkoutStorage {
     /// Returns every saved workout. Returns an empty list when nothing has been saved yet.
     /// Throws if saved data exists but cannot be read. Callers must not save over it in that case.
+    /// Data from a newer version of the app throws `WorkoutStorageError.unsupportedFormatVersion`.
     func loadWorkouts() throws -> [Workout]
 
     /// Replaces the saved history with `workouts`.

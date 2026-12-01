@@ -133,6 +133,75 @@ struct AppWiringTests {
         #expect(try Data(contentsOf: folder.appending(path: "workouts.json")) == Self.unreadableData)
     }
 
+    // MARK: - What a failed load shows (ADR-008)
+
+    /// Only the file that couldn't be loaded shows a message, and it is never written to. The
+    /// other two can still be changed and saved.
+    @Test(arguments: StoredFile.allCases, LoadFailure.allCases)
+    func failedLoadShowsItsOwnMessageAndTurnsOffOnlyItsOwnSaving(file: StoredFile, failure: LoadFailure) throws {
+        let data = file.data(for: failure)
+        let folder = try makeFolder(with: data, in: file.rawValue)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let workouts = EpochLiftsApp.makeWorkoutViewModel(storageFolder: folder)
+        let exerciseCatalogue = EpochLiftsApp.makeExerciseCatalogueViewModel(storageFolder: folder)
+        let templateList = EpochLiftsApp.makeTemplateListViewModel(storageFolder: folder, currentVersion: { $0 })
+        let message = file.message(for: failure)
+        #expect(workouts.storageErrorMessage == (file == .workouts ? message : nil))
+        #expect(exerciseCatalogue.loadErrorMessage == (file == .exercises ? message : nil))
+        #expect(templateList.loadErrorMessage == (file == .templates ? message : nil))
+
+        workouts.startWorkout()
+        let exercise = exerciseCatalogue.createExercise(name: "Smith Squat")
+        let isTemplateCreated = templateList.createTemplate(name: "Push Day", from: Self.endedWorkout)
+
+        #expect(workouts.storageErrorMessage == (file == .workouts ? message : nil))
+        #expect((exercise == nil) == (file == .exercises))
+        #expect(exerciseCatalogue.changeErrorMessage == (file == .exercises ? message : nil))
+        #expect(isTemplateCreated == (file != .templates))
+        #expect(templateList.changeErrorMessage == (file == .templates ? message : nil))
+        #expect(try Data(contentsOf: folder.appending(path: file.rawValue)) == data)
+
+        for otherFile in StoredFile.allCases where otherFile != file {
+            let url = folder.appending(path: otherFile.rawValue)
+            #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+        }
+    }
+
+    enum LoadFailure: CaseIterable {
+        case unreadable, newerVersion
+    }
+
+    enum StoredFile: String, CaseIterable {
+        case workouts = "workouts.json"
+        case exercises = "exercises.json"
+        case templates = "templates.json"
+
+        func data(for failure: LoadFailure) -> Data {
+            switch failure {
+            case .unreadable: Data("not json".utf8)
+            case .newerVersion: Data(#"{"formatVersion": 99, "contents": "unknown"}"#.utf8)
+            }
+        }
+
+        func message(for failure: LoadFailure) -> String {
+            switch (self, failure) {
+            case (.workouts, .unreadable):
+                "Your saved workouts couldn't be read. New changes won't be saved."
+            case (.workouts, .newerVersion):
+                "Your saved workouts are from a newer version of the app. Update the app to see them. New changes won't be saved."
+            case (.exercises, .unreadable):
+                "Your custom exercises couldn't be read, so they can't be created or changed. Built-in exercises still work."
+            case (.exercises, .newerVersion):
+                "Your custom exercises are from a newer version of the app. Update the app to see them. They can't be created or changed. Built-in exercises still work."
+            case (.templates, .unreadable):
+                "Your templates couldn't be read, so they can't be created, changed or deleted. Workouts and exercises still work."
+            case (.templates, .newerVersion):
+                "Your templates are from a newer version of the app. Update the app to see them. They can't be created, changed or deleted. Workouts and exercises still work."
+            }
+        }
+    }
+
     /// An ended workout with a custom exercise that no catalogue in these tests holds.
     private static let endedWorkout = Workout(
         startedAt: Date(timeIntervalSince1970: 1_800_000_000),
@@ -144,9 +213,14 @@ struct AppWiringTests {
 
     /// A new temporary folder holding one file that can't be decoded.
     private func makeFolder(withUnreadableFile fileName: String) throws -> URL {
+        try makeFolder(with: Self.unreadableData, in: fileName)
+    }
+
+    /// A new temporary folder holding one file with this data.
+    private func makeFolder(with data: Data, in fileName: String) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Self.unreadableData.write(to: folder.appending(path: fileName))
+        try data.write(to: folder.appending(path: fileName))
         return folder
     }
 }

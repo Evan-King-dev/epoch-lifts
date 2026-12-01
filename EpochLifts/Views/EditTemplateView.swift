@@ -8,9 +8,12 @@ struct EditTemplateView: View {
     var exerciseCatalogue: ExerciseCatalogueViewModel
     let template: WorkoutTemplate?
 
+    /// The global rest duration, shown for exercises without their own.
+    let defaultRestDuration: TimeInterval
+
     @State private var name: String
-    /// Entries of the template are moved or dropped but never rebuilt, so they keep their IDs,
-    /// exercise copies and rest durations (ADR-020).
+    /// Entries of the template are moved, dropped or given another rest but never rebuilt, so
+    /// they keep their IDs, exercise copies and any rest that wasn't changed (ADR-020).
     @State private var exercises: [TemplateExercise]
     @State private var isShowingExercisePicker = false
     @State private var isConfirmingDelete = false
@@ -19,11 +22,13 @@ struct EditTemplateView: View {
     init(
         templateList: TemplateListViewModel,
         exerciseCatalogue: ExerciseCatalogueViewModel,
-        template: WorkoutTemplate?
+        template: WorkoutTemplate?,
+        defaultRestDuration: TimeInterval
     ) {
         self.templateList = templateList
         self.exerciseCatalogue = exerciseCatalogue
         self.template = template
+        self.defaultRestDuration = defaultRestDuration
         _name = State(initialValue: template?.name ?? "")
         _exercises = State(initialValue: template?.exercises ?? [])
     }
@@ -42,8 +47,12 @@ struct EditTemplateView: View {
                     if exercises.isEmpty {
                         Text("Add at least one exercise to save the template.")
                     }
-                    ForEach(exercises) { entry in
-                        Text(templateList.currentExercise(of: entry).name)
+                    ForEach($exercises) { $entry in
+                        TemplateExerciseRow(
+                            name: templateList.currentExercise(of: entry).name,
+                            restDuration: $entry.restDuration,
+                            defaultRestDuration: defaultRestDuration
+                        )
                     }
                     .onMove { exercises.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { exercises.remove(atOffsets: $0) }
@@ -131,7 +140,8 @@ struct EditTemplateView: View {
         template: WorkoutTemplate(
             name: "Push day",
             exercises: ExerciseType.defaults.prefix(3).map { TemplateExercise(exercise: $0) }
-        )
+        ),
+        defaultRestDuration: RestTimer.defaultDuration
     )
 }
 
@@ -139,7 +149,8 @@ struct EditTemplateView: View {
     EditTemplateView(
         templateList: TemplateListViewModel(storage: InMemoryTemplateStorage(), currentVersion: { $0 }),
         exerciseCatalogue: ExerciseCatalogueViewModel(storage: InMemoryExerciseStorage()),
-        template: nil
+        template: nil,
+        defaultRestDuration: RestTimer.defaultDuration
     )
 }
 
@@ -148,6 +159,7 @@ struct EditTemplateView: View {
     EditTemplateView(
         templateList: TemplateListViewModel(storage: InMemoryTemplateStorage(templates: [empty]), currentVersion: { $0 }),
         exerciseCatalogue: ExerciseCatalogueViewModel(storage: InMemoryExerciseStorage()),
-        template: empty
+        template: empty,
+        defaultRestDuration: RestTimer.defaultDuration
     )
 }

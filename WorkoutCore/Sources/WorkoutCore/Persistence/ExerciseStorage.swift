@@ -8,6 +8,7 @@ public protocol ExerciseStorage {
     /// Returns every custom exercise, archived ones included, in creation order. Returns an
     /// empty list when nothing has been saved yet.
     /// Throws if saved data exists but cannot be read. Callers must not save over it in that case.
+    /// Data from a newer version of the app throws `ExerciseStorageError.unsupportedFormatVersion`.
     func loadCustomExercises() throws -> [CustomExercise]
 
     /// Replaces the saved custom exercises with `customExercises`.

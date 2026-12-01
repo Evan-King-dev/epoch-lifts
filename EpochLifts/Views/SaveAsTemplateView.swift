@@ -22,6 +22,7 @@ struct SaveAsTemplateView: View {
                         dismiss()
                     }
                 }
+                .disabled(templateList.isNameEmpty(name))
             }
             .navigationTitle("Save as template")
             .toolbar {

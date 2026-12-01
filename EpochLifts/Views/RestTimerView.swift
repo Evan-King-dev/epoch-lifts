@@ -2,7 +2,7 @@ import SwiftUI
 import WorkoutCore
 
 /// The rest rows on the workout screen: the countdown, Skip and the buttons that shorten or
-/// extend a running rest, and the rest duration control (ADR-018).
+/// extend a running rest, and the global rest duration control (ADR-018).
 struct RestTimerView: View {
     @Bindable var viewModel: WorkoutViewModel
 
@@ -40,7 +40,7 @@ struct RestTimerView: View {
         }
 
         Stepper(value: $viewModel.restDuration, in: RestTimer.durationRange, step: RestTimer.durationStep) {
-            LabeledContent("Rest time", value: restTimeText(viewModel.restDuration))
+            LabeledContent("Default rest time", value: restTimeText(viewModel.restDuration))
         }
     }
 

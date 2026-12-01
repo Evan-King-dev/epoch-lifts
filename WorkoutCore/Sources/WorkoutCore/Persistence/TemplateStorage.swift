@@ -7,6 +7,7 @@ public protocol TemplateStorage {
     /// Returns every template in the user's order. Returns an empty list when nothing has been
     /// saved yet.
     /// Throws if saved data exists but cannot be read. Callers must not save over it in that case.
+    /// Data from a newer version of the app throws `TemplateStorageError.unsupportedFormatVersion`.
     func loadTemplates() throws -> [WorkoutTemplate]
 
     /// Replaces the saved templates with `templates`.

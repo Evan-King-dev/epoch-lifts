@@ -25,5 +25,11 @@ public struct LoggedExercise: Codable, Hashable, Identifiable, Sendable {
         self.sets = sets
         self.restDuration = restDuration
     }
-}
 
+    /// How long to rest after a set, in seconds: `restDuration` limited to the durations the
+    /// user can pick, otherwise `globalDuration`. Never changes `restDuration` (ADR-018).
+    public func effectiveRestDuration(globalDuration: TimeInterval) -> TimeInterval {
+        guard let restDuration else { return globalDuration }
+        return RestTimer.clampedDuration(restDuration)
+    }
+}
