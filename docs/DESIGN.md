@@ -28,7 +28,7 @@ Views → ViewModels → Services / Persistence → Models
 
 | Layer | Responsibility |
 |---|---|
-| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018), the custom exercise rules (`ExerciseCatalogue`, ADR-019) and the template rules (`TemplateList`, ADR-020) |
+| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018), the custom exercise rules (`ExerciseCatalogue`, ADR-019) and the template rules and form draft (`TemplateList`, `TemplateDraft`, ADR-020) |
 | Services | Rep counting, rest alerts |
 | Persistence | Saving and loading workouts, custom exercises and templates behind protocols |
 | ViewModels | Screen state, input validation, service calls; input parsing is in `SetInput` and history rules in `WorkoutHistory` (ADR-011) |

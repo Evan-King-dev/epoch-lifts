@@ -11,10 +11,7 @@ struct EditTemplateView: View {
     /// The global rest duration, shown for exercises without their own.
     let defaultRestDuration: TimeInterval
 
-    @State private var name: String
-    /// Entries of the template are moved, dropped or given another rest but never rebuilt, so
-    /// they keep their IDs, exercise copies and any rest that wasn't changed (ADR-020).
-    @State private var exercises: [TemplateExercise]
+    @State private var draft: TemplateDraft
     @State private var isShowingExercisePicker = false
     @State private var isConfirmingDelete = false
     @Environment(\.dismiss) private var dismiss
@@ -29,8 +26,7 @@ struct EditTemplateView: View {
         self.exerciseCatalogue = exerciseCatalogue
         self.template = template
         self.defaultRestDuration = defaultRestDuration
-        _name = State(initialValue: template?.name ?? "")
-        _exercises = State(initialValue: template?.exercises ?? [])
+        _draft = State(initialValue: TemplateDraft(template: template))
     }
 
     var body: some View {
@@ -39,23 +35,24 @@ struct EditTemplateView: View {
                 StorageErrorSection(message: templateList.changeErrorMessage)
 
                 Section("Name") {
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $draft.name)
                         .textInputAutocapitalization(.words)
                 }
 
                 Section {
-                    if exercises.isEmpty {
+                    if draft.exercises.isEmpty {
                         Text("Add at least one exercise to save the template.")
                     }
-                    ForEach($exercises) { $entry in
+                    ForEach(draft.exercises) { entry in
                         TemplateExerciseRow(
                             name: templateList.currentExercise(of: entry).name,
-                            restDuration: $entry.restDuration,
+                            entryID: entry.id,
+                            draft: $draft,
                             defaultRestDuration: defaultRestDuration
                         )
                     }
-                    .onMove { exercises.move(fromOffsets: $0, toOffset: $1) }
-                    .onDelete { exercises.remove(atOffsets: $0) }
+                    .onMove { draft.moveExercises(fromOffsets: $0, toOffset: $1) }
+                    .onDelete { draft.removeExercises(atOffsets: $0) }
                     Button("Add exercise") {
                         isShowingExercisePicker = true
                     }
@@ -96,11 +93,11 @@ struct EditTemplateView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if saveDraft() {
+                        if templateList.saveDraft(draft) {
                             dismiss()
                         }
                     }
-                    .disabled(!templateList.canSave(name: name, exercises: exercises))
+                    .disabled(!templateList.canChangeTemplates || !draft.isReadyToSave)
                 }
             }
         }
@@ -108,27 +105,15 @@ struct EditTemplateView: View {
         .interactiveDismissDisabled()
         .sheet(isPresented: $isShowingExercisePicker) {
             ExercisePickerView(exerciseCatalogue: exerciseCatalogue) { exercise in
-                exercises.append(TemplateExercise(exercise: exercise))
+                draft.addExercise(exercise)
                 isShowingExercisePicker = false
             }
         }
         .onAppear {
             templateList.clearChangeError()
         }
-        .onChange(of: name) {
+        .onChange(of: draft) {
             templateList.clearChangeError()
-        }
-        .onChange(of: exercises) {
-            templateList.clearChangeError()
-        }
-    }
-
-    /// Saves the draft as a new template, or to the one being edited. Returns whether it was saved.
-    private func saveDraft() -> Bool {
-        if let template {
-            templateList.changeTemplate(id: template.id, name: name, exercises: exercises)
-        } else {
-            templateList.createTemplate(name: name, exercises: exercises)
         }
     }
 }

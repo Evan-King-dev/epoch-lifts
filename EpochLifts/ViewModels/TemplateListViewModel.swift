@@ -77,14 +77,9 @@ final class TemplateListViewModel {
         currentVersion(entry.exercise)
     }
 
-    /// Whether a draft is complete enough to try saving. The other name rules are checked on save.
-    func canSave(name: String, exercises: [TemplateExercise]) -> Bool {
-        canChangeTemplates && !isNameEmpty(name) && !exercises.isEmpty
-    }
-
     /// Whether a typed name is empty or only spaces.
     func isNameEmpty(_ name: String) -> Bool {
-        name.allSatisfy(\.isWhitespace)
+        NameRules.isEmpty(name)
     }
 
     // MARK: - Changing templates
@@ -106,35 +101,20 @@ final class TemplateListViewModel {
         return createTemplate(name: name, exercises: exercises)
     }
 
-    /// Creates a template from a list of exercises and saves it.
-    /// - Returns: Whether it was created. `false` leaves the templates unchanged: a template
-    ///   rule was broken, or it couldn't be saved.
-    func createTemplate(name: String, exercises: [TemplateExercise]) -> Bool {
-        guard checkCanChange() else { return false }
-
-        var changedList = templateList
-        do {
-            _ = try changedList.create(name: name, exercises: exercises)
-        } catch {
-            changeErrorMessage = Self.message(for: error)
-            return false
+    /// Saves a draft: changes the template it came from, or creates one if it is new. The name
+    /// and entries are saved together, and the entries exactly as they are in the draft.
+    /// - Returns: Whether it was saved. `false` leaves the templates unchanged: a template rule
+    ///   was broken, the change couldn't be saved, or the draft's template no longer exists.
+    func saveDraft(_ draft: TemplateDraft) -> Bool {
+        guard let templateID = draft.templateID else {
+            return createTemplate(name: draft.name, exercises: draft.exercises)
         }
-
-        return save(changedList)
-    }
-
-    /// Changes a template's name and exercises in one save.
-    /// - Parameter exercises: The template's own entries, reordered or removed, plus any new
-    ///   ones. Stored exactly as given, so kept entries keep their IDs, copies and rest.
-    /// - Returns: Whether both were changed. `false` leaves the templates unchanged: a template
-    ///   rule was broken, the change couldn't be saved, or no template has this ID.
-    func changeTemplate(id: UUID, name: String, exercises: [TemplateExercise]) -> Bool {
         guard checkCanChange() else { return false }
 
         var changedList = templateList
         do {
-            guard try changedList.rename(id: id, to: name),
-                  try changedList.changeExercises(id: id, to: exercises)
+            guard try changedList.rename(id: templateID, to: draft.name),
+                  try changedList.changeExercises(id: templateID, to: draft.exercises)
             else { return false }
         } catch {
             changeErrorMessage = Self.message(for: error)
@@ -163,6 +143,23 @@ final class TemplateListViewModel {
     }
 
     // MARK: - Private
+
+    /// Creates a template from a list of exercises and saves it.
+    /// - Returns: Whether it was created. `false` leaves the templates unchanged: a template
+    ///   rule was broken, or it couldn't be saved.
+    private func createTemplate(name: String, exercises: [TemplateExercise]) -> Bool {
+        guard checkCanChange() else { return false }
+
+        var changedList = templateList
+        do {
+            _ = try changedList.create(name: name, exercises: exercises)
+        } catch {
+            changeErrorMessage = Self.message(for: error)
+            return false
+        }
+
+        return save(changedList)
+    }
 
     /// Whether changes can be saved. Shows why not after a failed load.
     private func checkCanChange() -> Bool {
