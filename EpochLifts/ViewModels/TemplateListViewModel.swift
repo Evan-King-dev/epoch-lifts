@@ -3,7 +3,8 @@ import Observation
 import os
 import WorkoutCore
 
-/// Screen state and actions for workout templates: showing, creating and deleting them (ADR-020).
+/// Screen state and actions for workout templates: showing, creating, changing
+/// and deleting them (ADR-020).
 ///
 /// Separate from the other ViewModels, so unreadable templates never stop workouts or custom
 /// exercises from being saved, or the other way around.
@@ -59,7 +60,18 @@ final class TemplateListViewModel {
     /// A template's exercises in order with their current names, for showing it or starting a
     /// workout from it. The saved copies don't change.
     func currentExercises(in template: WorkoutTemplate) -> [ExerciseType] {
-        template.exercises.map { currentVersion($0.exercise) }
+        template.exercises.map { currentExercise(of: $0) }
+    }
+
+    /// An entry's exercise with its current name, for showing a draft that isn't saved yet.
+    /// The saved copy doesn't change.
+    func currentExercise(of entry: TemplateExercise) -> ExerciseType {
+        currentVersion(entry.exercise)
+    }
+
+    /// Whether a draft is complete enough to try saving. The other name rules are checked on save.
+    func canSave(name: String, exercises: [TemplateExercise]) -> Bool {
+        canChangeTemplates && name.contains { !$0.isWhitespace } && !exercises.isEmpty
     }
 
     // MARK: - Changing templates
@@ -72,13 +84,43 @@ final class TemplateListViewModel {
     /// - Returns: Whether it was created. `false` leaves the templates unchanged: the workout
     ///   is still in progress, a template rule was broken, or it couldn't be saved.
     func createTemplate(name: String, from workout: Workout) -> Bool {
-        guard !workout.isActive, checkCanChange() else { return false }
+        guard !workout.isActive else { return false }
 
         // New entries, so no ID is shared with the workout.
         let exercises = workout.exercises.map { TemplateExercise(exercise: currentVersion($0.exercise)) }
+        return createTemplate(name: name, exercises: exercises)
+    }
+
+    /// Creates a template from a list of exercises and saves it.
+    /// - Returns: Whether it was created. `false` leaves the templates unchanged: a template
+    ///   rule was broken, or it couldn't be saved.
+    func createTemplate(name: String, exercises: [TemplateExercise]) -> Bool {
+        guard checkCanChange() else { return false }
+
         var changedList = templateList
         do {
             _ = try changedList.create(name: name, exercises: exercises)
+        } catch {
+            changeErrorMessage = Self.message(for: error)
+            return false
+        }
+
+        return save(changedList)
+    }
+
+    /// Changes a template's name and exercises in one save.
+    /// - Parameter exercises: The template's own entries, reordered or removed, plus any new
+    ///   ones. Stored exactly as given, so kept entries keep their IDs, copies and rest.
+    /// - Returns: Whether both were changed. `false` leaves the templates unchanged: a template
+    ///   rule was broken, the change couldn't be saved, or no template has this ID.
+    func changeTemplate(id: UUID, name: String, exercises: [TemplateExercise]) -> Bool {
+        guard checkCanChange() else { return false }
+
+        var changedList = templateList
+        do {
+            guard try changedList.rename(id: id, to: name),
+                  try changedList.changeExercises(id: id, to: exercises)
+            else { return false }
         } catch {
             changeErrorMessage = Self.message(for: error)
             return false

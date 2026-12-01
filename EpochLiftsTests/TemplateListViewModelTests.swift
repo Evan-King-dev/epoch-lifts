@@ -221,6 +221,129 @@ struct TemplateListViewModelTests {
         #expect(messages.count == 3)
     }
 
+    // MARK: - Creating from a list of exercises
+
+    @Test func createFromExercisesAddsTheTemplateAtTheEnd() throws {
+        let storage = InMemoryTemplateStorage(templates: [pushDay])
+        let viewModel = makeViewModel(storage: storage)
+        let exercises = [squat, bench, squat].map { TemplateExercise(exercise: $0) }
+
+        #expect(viewModel.createTemplate(name: "  Leg   Day ", exercises: exercises))
+
+        #expect(viewModel.templates.count == 2)
+        #expect(viewModel.templates[0] == pushDay)
+        let created = try #require(viewModel.templates.last)
+        #expect(created.name == "Leg Day")
+        #expect(created.exercises == exercises)
+        #expect(storage.loadTemplates() == viewModel.templates)
+    }
+
+    @Test(arguments: [("", true), ("leg  day", true), ("New", false)])
+    func invalidNewTemplateShowsErrorAndSavesNothing(name: String, hasExercise: Bool) {
+        let storage = FailingTemplateStorage(templates: [legDay])
+        let viewModel = makeViewModel(storage: storage)
+        let exercises = hasExercise ? [TemplateExercise(exercise: bench)] : []
+
+        #expect(!viewModel.createTemplate(name: name, exercises: exercises))
+
+        #expect(viewModel.changeErrorMessage != nil)
+        #expect(storage.saveCallCount == 0)
+        #expect(viewModel.templates == [legDay])
+    }
+
+    // MARK: - Changing
+
+    /// The bench entry has its own rest.
+    func templateWithRest() -> WorkoutTemplate {
+        WorkoutTemplate(name: "Mixed", exercises: [
+            TemplateExercise(exercise: squat),
+            TemplateExercise(exercise: bench, restDuration: 180),
+            TemplateExercise(exercise: squat, restDuration: 60),
+        ])
+    }
+
+    /// Renamed exercises don't change the kept copies either.
+    @Test func changeKeepsEntriesThroughReorderRemoveAndAdd() {
+        let template = templateWithRest()
+        let storage = FailingTemplateStorage(templates: [template, pushDay])
+        let viewModel = makeViewModel(storage: storage, currentVersion: lookupWithRenamedSquat())
+        let added = TemplateExercise(exercise: bench)
+        let draft = [template.exercises[2], template.exercises[1], added]
+
+        #expect(viewModel.changeTemplate(id: template.id, name: " Upper   Body ", exercises: draft))
+
+        var expected = template
+        expected.name = "Upper Body"
+        expected.exercises = draft
+        #expect(viewModel.templates == [expected, pushDay])
+        #expect(viewModel.templates[0].exercises.map(\.restDuration) == [60, 180, nil])
+        #expect(viewModel.templates[0].exercises.map(\.exercise) == [squat, bench, bench])
+        #expect(storage.templates == [expected, pushDay])
+        #expect(storage.saveCallCount == 1)
+        #expect(viewModel.changeErrorMessage == nil)
+    }
+
+    @Test(arguments: ["Leg Day", "LEG  DAY"])
+    func changeMayKeepTheTemplatesOwnName(name: String) {
+        let viewModel = makeViewModel(storage: InMemoryTemplateStorage(templates: [legDay, pushDay]))
+        let draft = [legDay.exercises[1]]
+
+        #expect(viewModel.changeTemplate(id: legDay.id, name: name, exercises: draft))
+
+        #expect(viewModel.templates[0].exercises == draft)
+    }
+
+    /// Either rule failing undoes the other change, as do both failing.
+    @Test(arguments: [("push  day", true), ("", true), ("New Name", false), ("", false)])
+    func brokenRuleChangesNothing(name: String, hasExercise: Bool) {
+        let storage = FailingTemplateStorage(templates: [legDay, pushDay])
+        let viewModel = makeViewModel(storage: storage)
+        let draft = hasExercise ? [legDay.exercises[1]] : []
+
+        #expect(!viewModel.changeTemplate(id: legDay.id, name: name, exercises: draft))
+
+        #expect(viewModel.changeErrorMessage != nil)
+        #expect(storage.saveCallCount == 0)
+        #expect(viewModel.templates == [legDay, pushDay])
+    }
+
+    @Test func changeIgnoresUnknownID() {
+        let storage = FailingTemplateStorage(templates: [legDay])
+        let viewModel = makeViewModel(storage: storage)
+
+        #expect(!viewModel.changeTemplate(id: UUID(), name: "New", exercises: legDay.exercises))
+
+        #expect(storage.saveCallCount == 0)
+        #expect(viewModel.templates == [legDay])
+    }
+
+    @Test func templateLoadedEmptyCanBeGivenExercises() {
+        let empty = WorkoutTemplate(name: "Empty", exercises: [])
+        let viewModel = makeViewModel(storage: InMemoryTemplateStorage(templates: [empty]))
+        let added = [TemplateExercise(exercise: bench)]
+
+        #expect(viewModel.changeTemplate(id: empty.id, name: "Empty", exercises: added))
+
+        #expect(viewModel.templates.map(\.exercises) == [added])
+    }
+
+    @Test(arguments: [("Leg", true, true), ("", true, false), (" \n ", true, false), ("Leg", false, false)])
+    func canSaveNeedsANameAndAnExercise(name: String, hasExercise: Bool, expected: Bool) {
+        let viewModel = makeViewModel()
+        let exercises = hasExercise ? [TemplateExercise(exercise: bench)] : []
+        #expect(viewModel.canSave(name: name, exercises: exercises) == expected)
+    }
+
+    @Test func canSaveIsFalseAfterFailedLoad() {
+        let viewModel = makeViewModel(storage: FailingTemplateStorage(loadFails: true))
+        #expect(!viewModel.canSave(name: "Leg", exercises: [TemplateExercise(exercise: bench)]))
+    }
+
+    @Test func draftEntryShowsTheCurrentName() {
+        let viewModel = makeViewModel(currentVersion: lookupWithRenamedSquat())
+        #expect(viewModel.currentExercise(of: TemplateExercise(exercise: squat)) == renamedSquat)
+    }
+
     // MARK: - Deleting
 
     @Test func deleteRemovesOnlyThatTemplateAndSaves() {
@@ -256,15 +379,17 @@ struct TemplateListViewModelTests {
 
     // MARK: - Failed saves
 
-    /// A change to the saved templates, so one test can cover both.
+    /// A change to the saved templates, so one test can cover them all.
     enum Change: CaseIterable {
-        case create, delete
+        case create, createFromWorkout, change, delete
     }
 
-    /// Creates "New" or deletes "Leg Day". Returns whether it was saved.
+    /// Creates "New", or changes or deletes "Leg Day". Returns whether it was saved.
     func apply(_ change: Change, to viewModel: TemplateListViewModel) -> Bool {
         switch change {
-        case .create: viewModel.createTemplate(name: "New", from: endedWorkout(of: [bench]))
+        case .create: viewModel.createTemplate(name: "New", exercises: [TemplateExercise(exercise: bench)])
+        case .createFromWorkout: viewModel.createTemplate(name: "New", from: endedWorkout(of: [bench]))
+        case .change: viewModel.changeTemplate(id: legDay.id, name: "New", exercises: [legDay.exercises[0]])
         case .delete: viewModel.deleteTemplate(id: legDay.id)
         }
     }
