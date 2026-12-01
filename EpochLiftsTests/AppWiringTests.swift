@@ -71,7 +71,7 @@ struct AppWiringTests {
 
         #expect(!templateList.createTemplate(name: "Push Day", from: Self.endedWorkout))
         let created = try #require(exerciseCatalogue.createExercise(name: "Smith Squat"))
-        workouts.startWorkout(with: [created])
+        workouts.startWorkout(with: planned([created]))
         #expect(workouts.storageErrorMessage == nil)
 
         let reloadedWorkouts = EpochLiftsApp.makeWorkoutViewModel(storageFolder: folder)
@@ -97,7 +97,7 @@ struct AppWiringTests {
         #expect(templateList.createTemplate(name: "Push Day", from: Self.endedWorkout))
 
         let template = try #require(templateList.templates.first)
-        #expect(templateList.currentExercises(in: template) == Self.endedWorkout.exercises.map(\.exercise))
+        #expect(templateList.plannedExercises(in: template) == planned(Self.endedWorkout.exercises.map(\.exercise)))
         #expect(try Data(contentsOf: folder.appending(path: fileName)) == Self.unreadableData)
     }
 

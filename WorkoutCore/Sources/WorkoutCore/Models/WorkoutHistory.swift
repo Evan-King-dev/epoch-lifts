@@ -81,13 +81,15 @@ public struct WorkoutHistory: Equatable, Sendable {
     }
 
     /// Starts a new workout at `date` with these exercises, in order, duplicates kept and with
-    /// no sets. Takes exercise types, so each `LoggedExercise` is made here with a new ID
-    /// (ADR-020).
+    /// no sets. Each planned rest is copied unchanged (ADR-007). Takes values without IDs, so
+    /// each `LoggedExercise` is made here with a new one (ADR-020).
     /// - Returns: `false`, changing nothing, if a workout is already in progress.
     @discardableResult
-    public mutating func start(with exerciseTypes: [ExerciseType], at date: Date) -> Bool {
+    public mutating func start(with plannedExercises: [PlannedExercise], at date: Date) -> Bool {
         guard activeWorkoutIndex == nil else { return false }
-        let exercises = exerciseTypes.map { LoggedExercise(exercise: $0) }
+        let exercises = plannedExercises.map {
+            LoggedExercise(exercise: $0.exercise, restDuration: $0.restDuration)
+        }
         workouts.append(Workout(startedAt: date, exercises: exercises))
         return true
     }
@@ -120,7 +122,7 @@ public struct WorkoutHistory: Equatable, Sendable {
 
     // MARK: - Exercises and sets
 
-    /// Adds an exercise to the workout in progress.
+    /// Adds an exercise to the workout in progress, with no planned rest.
     /// - Returns: The new `LoggedExercise`'s ID, or `nil` if no workout is in progress.
     public mutating func addExercise(_ exerciseType: ExerciseType) -> UUID? {
         guard let workoutIndex = activeWorkoutIndex else { return nil }

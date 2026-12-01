@@ -257,7 +257,7 @@ struct WorkoutViewModelTests {
         let storage = FailingWorkoutStorage()
         let viewModel = makeViewModel(storage: storage)
 
-        viewModel.startWorkout(with: [squat, bench, squat])
+        viewModel.startWorkout(with: planned([squat, bench, squat]))
 
         let workout = try #require(viewModel.activeWorkout)
         #expect(workout.startedAt == fixedDate)
@@ -272,7 +272,7 @@ struct WorkoutViewModelTests {
         let counter = FakeRepCounter(sourceType: .manual)
         let viewModel = makeViewModel(counter: counter)
 
-        viewModel.startWorkout(with: [bench])
+        viewModel.startWorkout(with: planned([bench]))
 
         #expect(viewModel.setPhase == .notStarted)
         #expect(counter.calls.isEmpty)
@@ -285,7 +285,7 @@ struct WorkoutViewModelTests {
         let workoutsBefore = viewModel.workouts
         let savesBefore = storage.saveCallCount
 
-        viewModel.startWorkout(with: [bench, bench])
+        viewModel.startWorkout(with: planned([bench, bench]))
 
         #expect(viewModel.workouts == workoutsBefore)
         #expect(viewModel.setPhase == .enteringReps(exerciseID: exerciseID))
@@ -302,12 +302,42 @@ struct WorkoutViewModelTests {
         #expect(storage.saveCallCount == 1)
     }
 
+    /// Covers duplicates with different rests, nil, and an out-of-range value.
+    @Test func startWithExercisesSavesEachRestUnchanged() {
+        let storage = FailingWorkoutStorage()
+        let viewModel = makeViewModel(storage: storage)
+
+        viewModel.startWorkout(with: [
+            PlannedExercise(exercise: bench, restDuration: 180),
+            PlannedExercise(exercise: bench, restDuration: nil),
+            PlannedExercise(exercise: bench, restDuration: -5),
+        ])
+
+        #expect(storage.savedWorkouts?.first?.exercises.map(\.restDuration) == [180, nil, -5])
+    }
+
+    /// The planned rest belongs to the exercise, not to the rest in progress (ADR-007).
+    @Test func adjustingRestAndChangingTheGlobalDurationKeepPlannedRest() throws {
+        let storage = FailingWorkoutStorage()
+        let viewModel = makeViewModel(storage: storage)
+        viewModel.startWorkout(with: [PlannedExercise(exercise: bench, restDuration: 180)])
+        let exerciseID = try #require(viewModel.activeWorkout?.exercises.first).id
+        logSet(viewModel, exerciseID: exerciseID, weight: "135", reps: "5")
+
+        viewModel.adjustRest(by: 15)
+        viewModel.adjustRest(by: -15)
+        viewModel.restDuration = 60
+        viewModel.endWorkout()
+
+        #expect(storage.savedWorkouts?.first?.exercises.map(\.restDuration) == [180])
+    }
+
     /// The workout carries on in memory, and the next successful save writes all of it.
     @Test func saveFailureWhenStartingWithExercisesKeepsTheWorkout() throws {
         let storage = FailingWorkoutStorage(saveFails: true)
         let viewModel = makeViewModel(storage: storage)
 
-        viewModel.startWorkout(with: [bench, bench])
+        viewModel.startWorkout(with: planned([bench, bench]))
 
         #expect(storage.saveCallCount == 1)
         #expect(viewModel.storageErrorMessage != nil)
@@ -325,7 +355,7 @@ struct WorkoutViewModelTests {
         let storage = FailingWorkoutStorage(loadFails: true)
         let viewModel = makeViewModel(storage: storage)
 
-        viewModel.startWorkout(with: [bench])
+        viewModel.startWorkout(with: planned([bench]))
 
         #expect(viewModel.activeWorkout?.exercises.count == 1)
         #expect(storage.saveCallCount == 0)

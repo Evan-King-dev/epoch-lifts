@@ -119,14 +119,14 @@ struct WorkoutListView: View {
     /// A template's name and its exercises' current names: tap to edit, a button to start a
     /// workout from it, and swipe to delete.
     private func templateRow(_ template: WorkoutTemplate) -> some View {
-        let exercises = templateList.currentExercises(in: template)
+        let exercises = templateList.plannedExercises(in: template)
         return HStack {
             Button {
                 templateToEdit = template
             } label: {
                 VStack(alignment: .leading) {
                     Text(template.name)
-                    Text(exercises.isEmpty ? "No exercises" : exercises.map(\.name).joined(separator: ", "))
+                    Text(exercises.isEmpty ? "No exercises" : exercises.map(\.exercise.name).joined(separator: ", "))
                 }
                 // Makes the empty space beside the text tappable too.
                 .frame(maxWidth: .infinity, alignment: .leading)

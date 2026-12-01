@@ -13,6 +13,11 @@ private func makeSet(reps: Int = 8, weightLb: Double = 135, at date: Date = star
     LoggedSet(reps: reps, weightLb: weightLb, completedAt: date, repSource: .manual)
 }
 
+/// Exercises to start a workout with, none with a planned rest.
+private func planned(_ exerciseTypes: [ExerciseType]) -> [PlannedExercise] {
+    exerciseTypes.map { PlannedExercise(exercise: $0, restDuration: nil) }
+}
+
 /// A history with one active workout holding one bench exercise, and that exercise's ID.
 /// - Parameter pastWorkouts: Workouts that come before the active one.
 private func activeHistory(
@@ -129,7 +134,7 @@ struct WorkoutHistoryTests {
 
     @Test func startWithExercisesKeepsOrderAndDuplicates() throws {
         var history = WorkoutHistory()
-        let changed = history.start(with: [squat, bench, squat], at: start)
+        let changed = history.start(with: planned([squat, bench, squat]), at: start)
         #expect(changed)
         #expect(history.workouts.count == 1)
         let workout = try #require(history.activeWorkout)
@@ -149,14 +154,14 @@ struct WorkoutHistoryTests {
         )
         var history = WorkoutHistory(workouts: [saved])
 
-        history.start(with: entries.map(\.exercise), at: start)
+        history.start(with: planned(entries.map(\.exercise)), at: start)
         let first = try #require(history.activeWorkout)
         for exercise in first.exercises {
             let added = history.addSet(makeSet(), toExerciseID: exercise.id)
             #expect(added)
         }
         history.end(at: start.addingTimeInterval(60))
-        history.start(with: entries.map(\.exercise), at: start.addingTimeInterval(120))
+        history.start(with: planned(entries.map(\.exercise)), at: start.addingTimeInterval(120))
 
         #expect(history.workouts.count == 3)
         #expect(Set(history.workouts.map(\.id)).count == 3)
@@ -168,7 +173,7 @@ struct WorkoutHistoryTests {
     @Test func deletingAStartedExerciseLeavesOtherWorkoutsUnchanged() throws {
         let saved = endedWorkout(startedAt: start.addingTimeInterval(-3600), sets: [makeSet()])
         var history = WorkoutHistory(workouts: [saved])
-        history.start(with: [bench, bench], at: start)
+        history.start(with: planned([bench, bench]), at: start)
         let exercises = try #require(history.activeWorkout).exercises
 
         history.deleteExercise(id: exercises[0].id)
@@ -180,7 +185,7 @@ struct WorkoutHistoryTests {
     @Test func startWithExercisesWhileActiveReturnsFalseAndChangesNothing() {
         var (history, _) = activeHistory(sets: [makeSet()])
         let before = history
-        let changed = history.start(with: [squat], at: start.addingTimeInterval(60))
+        let changed = history.start(with: planned([squat]), at: start.addingTimeInterval(60))
         #expect(!changed)
         #expect(history == before)
     }
@@ -196,9 +201,61 @@ struct WorkoutHistoryTests {
     @Test func startWithExercisesKeepsSavedWorkouts() {
         let saved = endedWorkout(startedAt: start.addingTimeInterval(-3600), sets: [makeSet()])
         var history = WorkoutHistory(workouts: [saved])
-        history.start(with: [bench], at: start)
+        history.start(with: planned([bench]), at: start)
         #expect(history.workouts.count == 2)
         #expect(history.workouts[0] == saved)
+    }
+
+    // MARK: - Planned rest (ADR-007)
+
+    /// Covers duplicates with different rests, and nil kept as nil.
+    @Test func startWithExercisesCopiesEachRest() throws {
+        var history = WorkoutHistory()
+        history.start(
+            with: [
+                PlannedExercise(exercise: squat, restDuration: 180),
+                PlannedExercise(exercise: bench, restDuration: nil),
+                PlannedExercise(exercise: squat, restDuration: 60.5),
+            ],
+            at: start
+        )
+        let exercises = try #require(history.activeWorkout).exercises
+        #expect(exercises.map(\.exercise) == [squat, bench, squat])
+        #expect(exercises.map(\.restDuration) == [180, nil, 60.5])
+    }
+
+    /// Rest is clamped when used, never when stored.
+    @Test(arguments: [-5, 0, 1, 100_000])
+    func startWithExercisesStoresOutOfRangeRestUnchanged(seconds: TimeInterval) {
+        var history = WorkoutHistory()
+        history.start(with: [PlannedExercise(exercise: bench, restDuration: seconds)], at: start)
+        #expect(history.activeWorkout?.exercises.map(\.restDuration) == [seconds])
+    }
+
+    /// Added by hand, so no rest, even for an exercise type that has one in this workout.
+    @Test func addExerciseHasNoRestAndChangesNoOther() throws {
+        var history = WorkoutHistory()
+        history.start(with: [PlannedExercise(exercise: bench, restDuration: 180)], at: start)
+        let added = history.addExercise(bench)
+        #expect(added != nil)
+        #expect(history.activeWorkout?.exercises.map(\.restDuration) == [180, nil])
+    }
+
+    @Test func setChangesAndEndingKeepRest() throws {
+        var history = WorkoutHistory()
+        history.start(with: [PlannedExercise(exercise: bench, restDuration: 180)], at: start)
+        let exerciseID = try #require(history.activeWorkout?.exercises.first).id
+        let kept = makeSet()
+        let deleted = makeSet()
+        for set in [kept, deleted] {
+            let added = history.addSet(set, toExerciseID: exerciseID)
+            #expect(added)
+        }
+        history.editSet(id: kept.id, weightLb: 145, reps: 6)
+        history.deleteSet(id: deleted.id)
+        history.end(at: start.addingTimeInterval(60))
+
+        #expect(history.pastWorkouts.first?.exercises.map(\.restDuration) == [180])
     }
 
     // MARK: - End
