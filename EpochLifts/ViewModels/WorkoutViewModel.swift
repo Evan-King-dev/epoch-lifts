@@ -70,7 +70,7 @@ final class WorkoutViewModel {
     /// workouts file: if the app is closed mid-rest, the scheduled alert still goes off.
     private(set) var restTimer = RestTimer()
 
-    /// How long each rest lasts, in seconds. One value for every exercise, kept in the
+    /// The global rest duration in seconds, for exercises without their own, kept in the
     /// settings store. A change applies from the next rest, not the one running.
     var restDuration: TimeInterval {
         didSet { settings.set(restDuration, forKey: Self.restDurationKey) }
@@ -112,6 +112,9 @@ final class WorkoutViewModel {
     /// The settings key for `restDuration`. Changing it resets every user's chosen duration.
     static let restDurationKey = "restDurationSeconds"
 
+    private static let cannotReadMessage = "Your saved workouts couldn't be read. New changes won't be saved."
+    private static let newerVersionMessage =
+        "Your saved workouts are from a newer version of the app. Update the app to see them. New changes won't be saved."
     private static let invalidWeightMessage = "Enter a weight of 0 or more (0 means bodyweight)."
     private static let invalidRepsMessage = "Enter reps as a whole number, 1 or more."
 
@@ -152,7 +155,11 @@ final class WorkoutViewModel {
         } catch {
             logger.error("Loading workouts failed: \(String(describing: error), privacy: .public)")
             canSave = false
-            storageErrorMessage = "Your saved workouts couldn't be read. New changes won't be saved."
+            if case WorkoutStorageError.unsupportedFormatVersion = error {
+                storageErrorMessage = Self.newerVersionMessage
+            } else {
+                storageErrorMessage = Self.cannotReadMessage
+            }
             return
         }
         endForgottenWorkout()
@@ -249,7 +256,7 @@ final class WorkoutViewModel {
 
     /// Validates the weight and reps boxes, applies the typed reps to the counter, and saves
     /// the set. The saved rep count is read from the counter (ADR-009). Then starts a new
-    /// rest, replacing any rest still running (ADR-018).
+    /// rest of `restDuration(for:)`, replacing any rest still running (ADR-018).
     func completeSet() {
         guard case .enteringReps(let exerciseID) = setPhase else { return }
 
@@ -261,7 +268,7 @@ final class WorkoutViewModel {
             inputErrorMessage = Self.invalidRepsMessage
             return
         }
-        guard history.activeExercise(id: exerciseID) != nil else {
+        guard let exercise = history.activeExercise(id: exerciseID) else {
             cancelSet()
             return
         }
@@ -279,7 +286,7 @@ final class WorkoutViewModel {
         }
         save()
         clearSet()
-        restAlert.schedule(at: restTimer.start(at: now(), duration: restDuration))
+        restAlert.schedule(at: restTimer.start(at: now(), duration: restDuration(for: exercise)))
     }
 
     /// Discards the set in progress without saving anything.
@@ -291,6 +298,12 @@ final class WorkoutViewModel {
 
     // MARK: - Rest
 
+    /// How long the rest after a set of this exercise lasts, in seconds: its own planned rest
+    /// limited to the allowed range, otherwise the global duration (ADR-018).
+    func restDuration(for exercise: LoggedExercise) -> TimeInterval {
+        exercise.effectiveRestDuration(globalDuration: restDuration)
+    }
+
     /// Stops the rest and cancels its alert, whether or not the rest is over.
     /// Does nothing when there is no rest.
     func skipRest() {
@@ -301,7 +314,8 @@ final class WorkoutViewModel {
 
     /// Moves the end of the running rest and reschedules its alert, or cancels the alert if
     /// that ends the rest now. Does nothing when there is no rest or it is already over.
-    /// Never changes `restDuration`, which is for the rests that follow (ADR-018).
+    /// Never changes the global duration or an exercise's own rest, which are for the rests
+    /// that follow (ADR-018).
     func adjustRest(by seconds: TimeInterval) {
         let now = self.now()
         guard let endsAt = restTimer.adjust(by: seconds, now: now) else { return }

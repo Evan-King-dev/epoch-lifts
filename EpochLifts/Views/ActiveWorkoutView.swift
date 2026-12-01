@@ -33,6 +33,8 @@ struct ActiveWorkoutView: View {
                                 }
                             }
 
+                        LabeledContent("Rest", value: plannedRestText(for: exercise))
+
                         LoggedSetRows(viewModel: viewModel, exercise: exercise)
 
                         LogSetView(viewModel: viewModel, exerciseID: exercise.id)
@@ -83,6 +85,12 @@ struct ActiveWorkoutView: View {
         } message: { _ in
             Text("Its sets will be deleted too.")
         }
+    }
+
+    /// The rest that follows a set of this exercise, marked when it is the global one (ADR-018).
+    private func plannedRestText(for exercise: LoggedExercise) -> String {
+        let text = restTimeText(viewModel.restDuration(for: exercise))
+        return exercise.restDuration == nil ? "\(text) (default)" : text
     }
 }
 

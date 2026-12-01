@@ -183,9 +183,53 @@ struct TemplateListViewModelTests {
         let created = try #require(viewModel.templates.last)
         #expect(created.name == "Leg Day")
         #expect(created.exercises.map(\.exercise) == [squat, bench, squat])
-        #expect(created.exercises.allSatisfy { $0.restDuration == nil })
         #expect(storage.loadTemplates() == viewModel.templates)
         #expect(viewModel.changeErrorMessage == nil)
+    }
+
+    /// Nil and out-of-range values are stored as they are (ADR-020).
+    @Test func createCopiesEachExercisesRestUnchangedInOrder() throws {
+        let storage = InMemoryTemplateStorage()
+        let viewModel = makeViewModel(storage: storage, currentVersion: lookupWithRenamedSquat())
+        var workout = endedWorkout(of: [squat, bench, squat, bench, squat])
+        let rests: [TimeInterval?] = [180, nil, 60, -5, 5000]
+        for (index, rest) in rests.enumerated() {
+            workout.exercises[index].restDuration = rest
+        }
+
+        #expect(viewModel.createTemplate(name: "Leg Day", from: workout))
+
+        let created = try #require(storage.loadTemplates().first)
+        #expect(created.exercises.map(\.restDuration) == rests)
+        #expect(created.exercises.map(\.exercise) == [renamedSquat, bench, renamedSquat, bench, renamedSquat])
+    }
+
+    /// Template to workout to new template.
+    @Test func restsSurviveARoundTripThroughAWorkout() throws {
+        let rests: [TimeInterval?] = [180, nil, 60, -5, 5000]
+        let original = WorkoutTemplate(
+            name: "Mixed",
+            exercises: zip([squat, bench, squat, bench, squat], rests).map {
+                TemplateExercise(exercise: $0, restDuration: $1)
+            }
+        )
+        let viewModel = makeViewModel(storage: InMemoryTemplateStorage(templates: [original]))
+        let workouts = makeWorkoutViewModel()
+
+        workouts.startWorkout(with: viewModel.plannedExercises(in: original))
+        let exerciseID = try #require(workouts.activeWorkout?.exercises.first?.id)
+        workouts.beginSet(for: exerciseID)
+        workouts.weightText = "135"
+        workouts.repsText = "5"
+        workouts.completeSet()
+        workouts.endWorkout()
+        let ended = try #require(workouts.pastWorkouts.first)
+        #expect(viewModel.createTemplate(name: "Copy", from: ended))
+
+        let copy = try #require(viewModel.templates.last)
+        #expect(copy.name == "Copy")
+        #expect(copy.exercises.map(\.restDuration) == rests)
+        #expect(copy.exercises.map(\.exercise) == original.exercises.map(\.exercise))
     }
 
     @Test func createStoresCurrentNames() throws {
@@ -272,6 +316,13 @@ struct TemplateListViewModelTests {
         #expect(viewModel.changeErrorMessage != nil)
         #expect(storage.saveCallCount == 0)
         #expect(viewModel.templates == [legDay])
+    }
+
+    // MARK: - Draft names
+
+    @Test(arguments: [("", true), ("  \n", true), ("a", false), (" Leg Day ", false)])
+    func nameWithOnlySpacesIsEmpty(name: String, isEmpty: Bool) {
+        #expect(makeViewModel().isNameEmpty(name) == isEmpty)
     }
 
     // MARK: - Changing

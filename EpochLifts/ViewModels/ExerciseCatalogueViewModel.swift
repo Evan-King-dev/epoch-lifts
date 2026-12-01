@@ -39,7 +39,7 @@ final class ExerciseCatalogueViewModel {
     /// False after a failed load, so unreadable custom exercises are never overwritten (ADR-008).
     private(set) var canChangeExercises = true
 
-    /// Shown when the saved custom exercises couldn't be read.
+    /// Shown when the saved custom exercises couldn't be read, saying so if they are from a newer version of the app.
     private(set) var loadErrorMessage: String?
 
     /// Why the last change wasn't made: the name was invalid or the change couldn't be saved.
@@ -50,6 +50,8 @@ final class ExerciseCatalogueViewModel {
 
     private static let cannotReadMessage =
         "Your custom exercises couldn't be read, so they can't be created or changed. Built-in exercises still work."
+    private static let newerVersionMessage =
+        "Your custom exercises are from a newer version of the app. Update the app to see them. They can't be created or changed. Built-in exercises still work."
     private static let cannotSaveMessage = "The change couldn't be saved. Try again."
 
     private let storage: any ExerciseStorage
@@ -64,7 +66,11 @@ final class ExerciseCatalogueViewModel {
         } catch {
             logger.error("Loading custom exercises failed: \(String(describing: error), privacy: .public)")
             canChangeExercises = false
-            loadErrorMessage = Self.cannotReadMessage
+            if case ExerciseStorageError.unsupportedFormatVersion = error {
+                loadErrorMessage = Self.newerVersionMessage
+            } else {
+                loadErrorMessage = Self.cannotReadMessage
+            }
         }
     }
 
@@ -149,7 +155,7 @@ final class ExerciseCatalogueViewModel {
     /// Whether changes can be saved. Shows why not after a failed load.
     private func checkCanChange() -> Bool {
         if !canChangeExercises {
-            changeErrorMessage = Self.cannotReadMessage
+            changeErrorMessage = loadErrorMessage
         }
         return canChangeExercises
     }

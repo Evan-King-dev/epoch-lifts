@@ -1410,4 +1410,86 @@ struct WorkoutViewModelTests {
         #expect(viewModel.restTimer.endsAt != nil)
         #expect(alert.calls.count == 1)
     }
+
+    // MARK: - Per-exercise rest (ADR-018)
+
+    /// Starts a workout with one bench press per rest given, and returns their IDs in order.
+    func startWorkout(_ viewModel: WorkoutViewModel, rests: [TimeInterval?]) throws -> [UUID] {
+        viewModel.startWorkout(with: rests.map { PlannedExercise(exercise: bench, restDuration: $0) })
+        return try #require(viewModel.activeWorkout).exercises.map(\.id)
+    }
+
+    @Test(arguments: [(180.0, 180.0), (15, 15), (600, 600), (-5, 15), (0, 15), (5000, 600)])
+    func restUsesTheExercisesOwnValueClamped(stored: TimeInterval, expected: TimeInterval) throws {
+        let alert = FakeRestAlert()
+        let storage = InMemoryWorkoutStorage()
+        let viewModel = makeViewModel(storage: storage, restAlert: alert)
+        let ids = try startWorkout(viewModel, rests: [stored])
+
+        logSet(viewModel, exerciseID: ids[0], weight: "135", reps: "5")
+
+        let endsAt = fixedDate.addingTimeInterval(expected)
+        #expect(viewModel.restTimer.endsAt == endsAt)
+        #expect(alert.calls == [.schedule(endsAt)])
+        #expect(storage.loadWorkouts()[0].exercises[0].restDuration == stored)
+    }
+
+    @Test func restUsesTheGlobalDurationWhenTheExerciseHasNone() throws {
+        let storage = InMemoryWorkoutStorage()
+        let viewModel = makeViewModel(storage: storage)
+        viewModel.restDuration = 90
+        let ids = try startWorkout(viewModel, rests: [nil])
+
+        logSet(viewModel, exerciseID: ids[0], weight: "135", reps: "5")
+
+        #expect(viewModel.restTimer.endsAt == fixedDate.addingTimeInterval(90))
+        let saved = try #require(storage.loadWorkouts().first?.exercises.first)
+        #expect(saved.sets.count == 1)
+        #expect(saved.restDuration == nil)
+    }
+
+    @Test func copiesOfAnExerciseUseTheirOwnRests() throws {
+        let viewModel = makeViewModel()
+        let ids = try startWorkout(viewModel, rests: [180, nil, 60])
+
+        for (id, expected) in zip(ids, [180, RestTimer.defaultDuration, 60]) {
+            logSet(viewModel, exerciseID: id, weight: "135", reps: "5")
+            #expect(viewModel.restTimer.endsAt == fixedDate.addingTimeInterval(expected))
+        }
+        #expect(viewModel.activeWorkout?.exercises.map(\.restDuration) == [180, nil, 60])
+    }
+
+    /// The global duration is read when the set is saved, not when it is opened.
+    @Test func globalDurationChangedMidWorkoutAffectsOnlyExercisesWithoutTheirOwnRest() throws {
+        let viewModel = makeViewModel()
+        let ids = try startWorkout(viewModel, rests: [180, nil])
+
+        viewModel.beginSet(for: ids[1])
+        viewModel.weightText = "135"
+        viewModel.repsText = "5"
+        viewModel.restDuration = 45
+        viewModel.completeSet()
+        #expect(viewModel.restTimer.endsAt == fixedDate.addingTimeInterval(45))
+
+        logSet(viewModel, exerciseID: ids[0], weight: "135", reps: "5")
+        #expect(viewModel.restTimer.endsAt == fixedDate.addingTimeInterval(180))
+        #expect(viewModel.activeWorkout?.exercises.map(\.restDuration) == [180, nil])
+    }
+
+    @Test(arguments: [15.0, -15.0])
+    func adjustingARestChangesNeitherTheExerciseNorTheGlobalValue(seconds: TimeInterval) throws {
+        let viewModel = makeViewModel()
+        let ids = try startWorkout(viewModel, rests: [180, nil])
+
+        for (id, rest) in zip(ids, [180, RestTimer.defaultDuration]) {
+            logSet(viewModel, exerciseID: id, weight: "135", reps: "5")
+            viewModel.adjustRest(by: seconds)
+            #expect(viewModel.restTimer.endsAt == fixedDate.addingTimeInterval(rest + seconds))
+
+            logSet(viewModel, exerciseID: id, weight: "135", reps: "5")
+            #expect(viewModel.restTimer.endsAt == fixedDate.addingTimeInterval(rest))
+        }
+        #expect(viewModel.restDuration == RestTimer.defaultDuration)
+        #expect(viewModel.activeWorkout?.exercises.map(\.restDuration) == [180, nil])
+    }
 }

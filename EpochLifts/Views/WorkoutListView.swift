@@ -104,14 +104,16 @@ struct WorkoutListView: View {
             EditTemplateView(
                 templateList: templateList,
                 exerciseCatalogue: exerciseCatalogue,
-                template: template
+                template: template,
+                defaultRestDuration: viewModel.restDuration
             )
         }
         .sheet(isPresented: $isShowingNewTemplate, onDismiss: { templateList.clearChangeError() }) {
             EditTemplateView(
                 templateList: templateList,
                 exerciseCatalogue: exerciseCatalogue,
-                template: nil
+                template: nil,
+                defaultRestDuration: viewModel.restDuration
             )
         }
     }
@@ -141,6 +143,7 @@ struct WorkoutListView: View {
             // With the plain style above, keeps each button to its own part of the row.
             .buttonStyle(.borderless)
             .disabled(!viewModel.canStartWorkout)
+            .accessibilityLabel("Start \(template.name)")
         }
         .swipeActions {
             // No destructive role: it could remove the row before the delete is confirmed.
