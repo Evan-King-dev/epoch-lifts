@@ -140,7 +140,7 @@ Dependencies are passed in through `init`. Real implementations are created in o
 
 ```
 Workout          id, startedAt, endedAt?, exercises: [LoggedExercise]
-LoggedExercise   id, exercise: ExerciseType, sets: [LoggedSet]
+LoggedExercise   id, exercise: ExerciseType, sets: [LoggedSet], restDuration?
 LoggedSet        id, reps, weightLb, completedAt, repSource: RepCountSource
 ExerciseType     id (stable string), name
 RepCountSource   manual | watch | replay
@@ -159,6 +159,7 @@ Workout                              one gym visit
 - "Logged…" types are what you actually did; `ExerciseType` is the catalogue entry. `RepCountSource` says where a set's rep count came from. Per-rep data (`RepMetrics`, ADR-010) is a separate, later field on `LoggedSet`, not a replacement for it.
 - Models are structs (or enums for fixed value sets), so copies never share state.
 - A `LoggedExercise` stores a copy of its `ExerciseType`, so history keeps the name even if the catalogue changes, and views need no lookup.
+- `LoggedExercise.restDuration` is the planned rest in seconds, not the rest taken. It is copied unchanged from the template entry when a workout starts (ADR-020), and clamped when used, never when stored. Nil means the global duration (ADR-018): exercises added by hand and workouts saved before the field existed. Logging, editing or deleting sets, adjusting a running rest and changing the global duration never change it.
 - `weightLb` of 0 means bodyweight.
 - `Workout.endedAt` is nil while the workout is in progress. `isActive` and `totalSets` are computed. `duration(now:)` takes the current time as a parameter so it can be tested.
 - Workouts, logged exercises and sets use UUIDs generated once at creation. Only catalogue exercises need stable IDs (ADR-006).
@@ -167,6 +168,7 @@ Workout                              one gym visit
 **Alternatives:**
 - Store only `exerciseID` in a `LoggedExercise`: smaller, but every view would need the catalogue to show a name.
 - Optional weight with nil for bodyweight: more precise, but adds nil handling everywhere for little benefit.
+- Rest looked up through a template ID: editing or deleting the template would change a running workout. Rest in `UserDefaults` by exercise ID: two stores that must agree. Rest in memory only: lost on relaunch.
 
 **Consequences:** The saved format follows these types directly. `formatVersion` belongs to the file wrapper added with persistence (step 2), not to the models.
 
@@ -180,7 +182,8 @@ Workout                              one gym visit
 
 **Rules:**
 - The saved file includes a `formatVersion` so older formats can be migrated.
-- New model fields are optional so older files still decode.
+- New model fields are optional so older files still decode without migration. Loading never rewrites the file; the next save writes the current version.
+- A file's `formatVersion` goes up when what it saves has changed since the last build released to TestFlight (a new field, enum case or meaning), once per release. Reason: an older build reads an unknown field without error, then erases it on its next save; refusing the file keeps the data. Each file has its own version: `workouts.json` is at 2 (`LoggedExercise.restDuration`), `exercises.json` and `templates.json` at 1.
 - Decode failures are logged. Saved history is never replaced with an empty list.
 - Raw sensor recordings are separate files referenced by ID, not stored in the workout JSON.
 - The storage code lives in `WorkoutCore`, so its tests run on the Mac with `swift test` and the Watch can reuse it.
@@ -188,7 +191,7 @@ Workout                              one gym visit
 - A missing file loads as an empty list. A corrupt file, or one with a newer `formatVersion`, throws and is left untouched.
 - Saves are atomic: the file is written in full to a temporary location, then swapped in.
 
-**Consequences:** A database such as SwiftData would only be worth it if history becomes too large to load and save whole, or needs queries; that would change the protocol, not just add an implementation.
+**Consequences:** An older build can't load a file saved in a newer format, so nothing logged on it is saved; the fix is a new build. A database such as SwiftData would only be worth it if history becomes too large to load and save whole, or needs queries; that would change the protocol, not just add an implementation.
 
 #### ADR-009: One protocol for all rep sources
 
@@ -315,13 +318,13 @@ struct RepEvent: Sendable {
 - A template needs at least one exercise when created or changed. One loaded with none is kept and can still be started, so loading never rejects or alters saved data.
 - The current name of an exercise comes from one `ExerciseCatalogue` lookup, by ID only, archived exercises included. An ID that isn't in the catalogue keeps the copy's name. Renames never update template copies, and archived exercises stay in templates. The lookup is used to show a template, to start one, and by "Save as template" before storing.
 - `TemplateListViewModel` gets the lookup as a function from the composition root, so it doesn't depend on `ExerciseCatalogueViewModel`.
-- Starting is one `WorkoutHistory` operation and one save. It takes `ExerciseType` values already looked up, never `TemplateExercise` values, so `WorkoutHistory` knows nothing about templates or the catalogue, and it makes every `LoggedExercise` itself. Order and duplicates are kept. It does nothing if a workout is active, and opens no set. If the save fails, the workout carries on in memory with the error shown.
+- Starting is one `WorkoutHistory` operation and one save. It takes `PlannedExercise` values (an exercise already looked up, and its rest), never `TemplateExercise` values or IDs, so `WorkoutHistory` knows nothing about templates or the catalogue, and it makes every `LoggedExercise` itself. Order, duplicates and rests are kept. It does nothing if a workout is active, and opens no set. If the save fails, the workout carries on in memory with the error shown.
 - "Save as template" works on ended workouts only and keeps every exercise in order, including duplicates and those with no sets.
 - `Workout` doesn't record which template it came from. An optional field can be added if a feature needs it.
 
 **Alternatives:** templates in `workouts.json` or `exercises.json` (one unreadable file would take both down, and an older build would erase them on its next save); only `exerciseID` in a `TemplateExercise` (smaller, but a template would lose its names when the custom exercises can't be read); updating template copies on rename (two files that must be saved together).
 
-**Consequences:** A template's copy can hold an older name, so every screen that shows one must use the lookup. A separate file protects templates only from builds that don't know it exists: an older build that does would still drop fields it doesn't know.
+**Consequences:** A template's copy can hold an older name, so every screen that shows one must use the lookup. A separate file means a newer template format never stops workouts from loading.
 
 ADR-012 to 017 are proposed; see [ROADMAP.md](ROADMAP.md).
 
