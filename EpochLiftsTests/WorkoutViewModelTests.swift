@@ -44,8 +44,8 @@ struct WorkoutViewModelTests {
     func logSet(_ viewModel: WorkoutViewModel, exerciseID: UUID, weight: String, reps: String) {
         viewModel.beginSet(for: exerciseID)
         viewModel.finishSet()
-        viewModel.weightText = weight
-        viewModel.repsText = reps
+        viewModel.setDraft.weightText = weight
+        viewModel.setDraft.repsText = reps
         viewModel.completeSet()
     }
 
@@ -579,8 +579,8 @@ struct WorkoutViewModelTests {
         logSet(viewModel, exerciseID: exerciseID, weight: "225", reps: "5")
 
         #expect(viewModel.setPhase == .notStarted)
-        #expect(viewModel.weightText.isEmpty)
-        #expect(viewModel.repsText.isEmpty)
+        #expect(viewModel.setDraft.weightText.isEmpty)
+        #expect(viewModel.setDraft.repsText.isEmpty)
         #expect(counter.count == 0)
     }
 
@@ -592,9 +592,9 @@ struct WorkoutViewModelTests {
         viewModel.beginSet(for: exerciseID)
         counter.count = 8
         viewModel.finishSet()
-        #expect(viewModel.repsText == "8")
+        #expect(viewModel.setDraft.repsText == "8")
 
-        viewModel.weightText = "135"
+        viewModel.setDraft.weightText = "135"
         viewModel.completeSet()
 
         let set = try #require(viewModel.activeWorkout?.exercises[0].sets.first)
@@ -610,8 +610,8 @@ struct WorkoutViewModelTests {
         viewModel.beginSet(for: exerciseID)
         counter.count = 8
         viewModel.finishSet()
-        viewModel.weightText = "135"
-        viewModel.repsText = "7"
+        viewModel.setDraft.weightText = "135"
+        viewModel.setDraft.repsText = "7"
         viewModel.completeSet()
 
         #expect(viewModel.activeWorkout?.exercises[0].sets.first?.reps == 7)
@@ -636,8 +636,8 @@ struct WorkoutViewModelTests {
         let viewModel = makeViewModel()
         _ = try startWorkoutWithBench(viewModel)
 
-        #expect(viewModel.weightText.isEmpty)
-        #expect(viewModel.repsText.isEmpty)
+        #expect(viewModel.setDraft.weightText.isEmpty)
+        #expect(viewModel.setDraft.repsText.isEmpty)
     }
 
     @Test func firstSetPrefillsWeightAndRepsFromPastWorkout() throws {
@@ -651,8 +651,8 @@ struct WorkoutViewModelTests {
 
         _ = try startWorkoutWithBench(viewModel)
 
-        #expect(viewModel.weightText == "135")
-        #expect(viewModel.repsText == "5")
+        #expect(viewModel.setDraft.weightText == "135")
+        #expect(viewModel.setDraft.repsText == "5")
     }
 
     @Test func nextSetPrefillsPreviousWeightAndReps() throws {
@@ -662,8 +662,8 @@ struct WorkoutViewModelTests {
 
         viewModel.beginSet(for: exerciseID)
 
-        #expect(viewModel.weightText == "225")
-        #expect(viewModel.repsText == "5")
+        #expect(viewModel.setDraft.weightText == "225")
+        #expect(viewModel.setDraft.repsText == "5")
     }
 
     @Test func sensorCountWinsOverPreviousReps() throws {
@@ -676,7 +676,7 @@ struct WorkoutViewModelTests {
         counter.count = 3
         viewModel.finishSet()
 
-        #expect(viewModel.repsText == "3")
+        #expect(viewModel.setDraft.repsText == "3")
     }
 
     @Test func secondCopyOfExercisePrefillsFromFirstCopy() throws {
@@ -686,8 +686,8 @@ struct WorkoutViewModelTests {
 
         viewModel.addExercise(bench)
 
-        #expect(viewModel.weightText == "225")
-        #expect(viewModel.repsText == "5")
+        #expect(viewModel.setDraft.weightText == "225")
+        #expect(viewModel.setDraft.repsText == "5")
     }
 
     @Test func latestSetByCompletedAtWinsOverLatestCopy() throws {
@@ -704,8 +704,8 @@ struct WorkoutViewModelTests {
 
         viewModel.beginSet(for: secondCopy.id)
 
-        #expect(viewModel.weightText == "225")
-        #expect(viewModel.repsText == "3")
+        #expect(viewModel.setDraft.weightText == "225")
+        #expect(viewModel.setDraft.repsText == "3")
     }
 
     @Test func copyMatchesByExerciseTypeIDNotName() throws {
@@ -716,8 +716,8 @@ struct WorkoutViewModelTests {
 
         viewModel.addExercise(renamedBench)
 
-        #expect(viewModel.weightText == "225")
-        #expect(viewModel.repsText == "5")
+        #expect(viewModel.setDraft.weightText == "225")
+        #expect(viewModel.setDraft.repsText == "5")
     }
 
     @Test func differentExerciseTypeIsNeverUsedForPrefill() throws {
@@ -728,8 +728,8 @@ struct WorkoutViewModelTests {
 
         viewModel.addExercise(squat)
 
-        #expect(viewModel.weightText.isEmpty)
-        #expect(viewModel.repsText.isEmpty)
+        #expect(viewModel.setDraft.weightText.isEmpty)
+        #expect(viewModel.setDraft.repsText.isEmpty)
     }
 
     // MARK: - Validation
@@ -741,7 +741,7 @@ struct WorkoutViewModelTests {
 
         logSet(viewModel, exerciseID: exerciseID, weight: weight, reps: "5")
 
-        #expect(viewModel.inputErrorMessage != nil)
+        #expect(viewModel.setDraft.errorMessage != nil)
         #expect(viewModel.setPhase == .enteringReps(exerciseID: exerciseID))
         #expect(viewModel.workouts[0].totalSets == 0)
     }
@@ -753,7 +753,7 @@ struct WorkoutViewModelTests {
 
         logSet(viewModel, exerciseID: exerciseID, weight: "225", reps: reps)
 
-        #expect(viewModel.inputErrorMessage != nil)
+        #expect(viewModel.setDraft.errorMessage != nil)
         #expect(viewModel.setPhase == .enteringReps(exerciseID: exerciseID))
         #expect(viewModel.workouts[0].totalSets == 0)
     }
@@ -784,9 +784,9 @@ struct WorkoutViewModelTests {
         viewModel.beginEdit(setID: set.id)
 
         #expect(viewModel.editingSet == set)
-        #expect(viewModel.editWeightText == "135")
-        #expect(viewModel.editRepsText == "5")
-        #expect(viewModel.editErrorMessage == nil)
+        #expect(viewModel.editDraft.weightText == "135")
+        #expect(viewModel.editDraft.repsText == "5")
+        #expect(viewModel.editDraft.errorMessage == nil)
     }
 
     @Test func beginEditWithUnknownSetDoesNothing() {
@@ -802,12 +802,12 @@ struct WorkoutViewModelTests {
         let past = pastWorkout(reps: [5, 4])
         let viewModel = makeViewModel(storage: InMemoryWorkoutStorage(workouts: [past]))
         viewModel.beginEdit(setID: past.exercises[0].sets[0].id)
-        viewModel.editRepsText = "99"
+        viewModel.editDraft.repsText = "99"
 
         viewModel.beginEdit(setID: past.exercises[0].sets[1].id)
 
         #expect(viewModel.editingSetID == past.exercises[0].sets[1].id)
-        #expect(viewModel.editRepsText == "4")
+        #expect(viewModel.editDraft.repsText == "4")
     }
 
     @Test func cancelEditChangesNothingAndDoesNotSave() throws {
@@ -817,7 +817,7 @@ struct WorkoutViewModelTests {
         let savesBefore = storage.saveCallCount
 
         viewModel.beginEdit(setID: setID)
-        viewModel.editRepsText = "8"
+        viewModel.editDraft.repsText = "8"
         viewModel.cancelEdit()
 
         #expect(viewModel.editingSetID == nil)
@@ -844,8 +844,8 @@ struct WorkoutViewModelTests {
         let original = try #require(viewModel.activeWorkout?.exercises[0].sets[0])
 
         viewModel.beginEdit(setID: setID)
-        viewModel.editWeightText = "140"
-        viewModel.editRepsText = "6"
+        viewModel.editDraft.weightText = "140"
+        viewModel.editDraft.repsText = "6"
         viewModel.saveEdit()
 
         let edited = try #require(viewModel.activeWorkout?.exercises[0].sets[0])
@@ -879,18 +879,18 @@ struct WorkoutViewModelTests {
         let savesBefore = storage.saveCallCount
 
         viewModel.beginEdit(setID: setID)
-        viewModel.editWeightText = weight
+        viewModel.editDraft.weightText = weight
         viewModel.saveEdit()
 
-        #expect(viewModel.editErrorMessage != nil)
-        #expect(viewModel.inputErrorMessage == nil)
+        #expect(viewModel.editDraft.errorMessage != nil)
+        #expect(viewModel.setDraft.errorMessage == nil)
         #expect(viewModel.editingSetID == setID)
         #expect(viewModel.activeWorkout?.exercises[0].sets[0].weightLb == 135)
         #expect(storage.saveCallCount == savesBefore)
 
         let exerciseID = try #require(viewModel.activeWorkout?.exercises[0].id)
         logSet(viewModel, exerciseID: exerciseID, weight: weight, reps: "5")
-        #expect(viewModel.inputErrorMessage == viewModel.editErrorMessage)
+        #expect(viewModel.setDraft.errorMessage == viewModel.editDraft.errorMessage)
     }
 
     @Test(arguments: ["", "0", "-1", "2.5", "x"])
@@ -901,18 +901,18 @@ struct WorkoutViewModelTests {
         let savesBefore = storage.saveCallCount
 
         viewModel.beginEdit(setID: setID)
-        viewModel.editRepsText = reps
+        viewModel.editDraft.repsText = reps
         viewModel.saveEdit()
 
-        #expect(viewModel.editErrorMessage != nil)
-        #expect(viewModel.inputErrorMessage == nil)
+        #expect(viewModel.editDraft.errorMessage != nil)
+        #expect(viewModel.setDraft.errorMessage == nil)
         #expect(viewModel.editingSetID == setID)
         #expect(viewModel.activeWorkout?.exercises[0].sets[0].reps == 5)
         #expect(storage.saveCallCount == savesBefore)
 
         let exerciseID = try #require(viewModel.activeWorkout?.exercises[0].id)
         logSet(viewModel, exerciseID: exerciseID, weight: "135", reps: reps)
-        #expect(viewModel.inputErrorMessage == viewModel.editErrorMessage)
+        #expect(viewModel.setDraft.errorMessage == viewModel.editDraft.errorMessage)
     }
 
     @Test func editInPastWorkoutKeepsItEnded() {
@@ -921,7 +921,7 @@ struct WorkoutViewModelTests {
         let viewModel = makeViewModel(storage: storage)
 
         viewModel.beginEdit(setID: past.exercises[0].sets[0].id)
-        viewModel.editRepsText = "8"
+        viewModel.editDraft.repsText = "8"
         viewModel.saveEdit()
 
         let edited = viewModel.workout(id: past.id)
@@ -936,7 +936,7 @@ struct WorkoutViewModelTests {
         let setID = try logOneBenchSet(viewModel)
 
         viewModel.beginEdit(setID: setID)
-        viewModel.editRepsText = "8"
+        viewModel.editDraft.repsText = "8"
         viewModel.saveEdit()
 
         #expect(viewModel.activeWorkout?.exercises[0].sets[0].reps == 8)
@@ -951,7 +951,7 @@ struct WorkoutViewModelTests {
 
         storage.saveFails = true
         viewModel.beginEdit(setID: setID)
-        viewModel.editRepsText = "8"
+        viewModel.editDraft.repsText = "8"
         viewModel.saveEdit()
 
         #expect(viewModel.activeWorkout?.exercises[0].sets[0].reps == 8)
@@ -969,15 +969,30 @@ struct WorkoutViewModelTests {
         let callsBefore = counter.calls
 
         viewModel.beginEdit(setID: setID)
-        viewModel.editWeightText = "225"
-        viewModel.editRepsText = "3"
+        viewModel.editDraft.weightText = "225"
+        viewModel.editDraft.repsText = "3"
         viewModel.saveEdit()
 
         #expect(viewModel.setPhase == .enteringReps(exerciseID: exerciseID))
-        #expect(viewModel.weightText == "135")
-        #expect(viewModel.repsText == "5")
-        #expect(viewModel.inputErrorMessage == nil)
+        #expect(viewModel.setDraft.weightText == "135")
+        #expect(viewModel.setDraft.repsText == "5")
+        #expect(viewModel.setDraft.errorMessage == nil)
         #expect(counter.calls == callsBefore)
+    }
+
+    @Test func invalidSetLeavesOpenEditUnchanged() throws {
+        let viewModel = makeViewModel()
+        let exerciseID = try startWorkoutWithBench(viewModel)
+        logSet(viewModel, exerciseID: exerciseID, weight: "135", reps: "5")
+        let setID = try #require(viewModel.activeWorkout?.exercises[0].sets.last?.id)
+        viewModel.beginEdit(setID: setID)
+        viewModel.editDraft.repsText = "8"
+
+        logSet(viewModel, exerciseID: exerciseID, weight: "abc", reps: "5")
+
+        #expect(viewModel.setDraft.errorMessage != nil)
+        #expect(viewModel.editDraft == SetDraft(weightText: "135", repsText: "8"))
+        #expect(viewModel.editingSetID == setID)
     }
 
     @Test func nextSetPrefillsFromEditedSet() throws {
@@ -987,13 +1002,13 @@ struct WorkoutViewModelTests {
         let setID = try #require(viewModel.activeWorkout?.exercises[0].sets.last?.id)
 
         viewModel.beginEdit(setID: setID)
-        viewModel.editWeightText = "225"
-        viewModel.editRepsText = "3"
+        viewModel.editDraft.weightText = "225"
+        viewModel.editDraft.repsText = "3"
         viewModel.saveEdit()
         viewModel.beginSet(for: exerciseID)
 
-        #expect(viewModel.weightText == "225")
-        #expect(viewModel.repsText == "3")
+        #expect(viewModel.setDraft.weightText == "225")
+        #expect(viewModel.setDraft.repsText == "3")
     }
 
     @Test func saveEditAfterSetIsDeletedChangesNothing() throws {
@@ -1053,7 +1068,7 @@ struct WorkoutViewModelTests {
 
         clock.now = fixedDate.addingTimeInterval(cutoff - 60)
         viewModel.beginEdit(setID: setID)
-        viewModel.editRepsText = "6"
+        viewModel.editDraft.repsText = "6"
         viewModel.saveEdit()
         clock.now = fixedDate.addingTimeInterval(cutoff + 1)
         viewModel.endForgottenWorkout()
@@ -1465,8 +1480,8 @@ struct WorkoutViewModelTests {
         let ids = try startWorkout(viewModel, rests: [180, nil])
 
         viewModel.beginSet(for: ids[1])
-        viewModel.weightText = "135"
-        viewModel.repsText = "5"
+        viewModel.setDraft.weightText = "135"
+        viewModel.setDraft.repsText = "5"
         viewModel.restDuration = 45
         viewModel.completeSet()
         #expect(viewModel.restTimer.endsAt == fixedDate.addingTimeInterval(45))

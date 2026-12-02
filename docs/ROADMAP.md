@@ -45,7 +45,7 @@ Later: exercise search and filter, notes, plate calculator, Apple Health export 
 
 ## Proposed decisions
 
-These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 and ADR-019 are recorded there.
+These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 to ADR-020 are recorded there.
 
 ### ADR-012: Rep detection on the Watch
 
@@ -109,7 +109,7 @@ These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 and ADR-019
 **Decision:**
 - The phone owns the workout history. The Watch stores only sets it hasn't delivered yet.
 - When the phone is reachable, every set runs through the phone's ViewModel, Watch sets included. The phone tells the Watch which exercise is current; Start and Finish pressed on the Watch are forwarded to `beginSet` and `finishSet`. The count is checked in the phone's reps box and saved by `completeSet`, like any other set.
-- When the phone is unreachable, the Watch runs the set itself and keeps the finished set, with its UUID, until the phone confirms it. The phone confirms a set only after it has been saved successfully: never while saving is off after a failed load, and not after a failed save. Unconfirmed sets stay on the Watch and are sent again. Offline sets are added to history as they arrive, without the correction step, and can be deleted afterwards like any set. They are added through a separate path that never changes the phone's set in progress (`setPhase`, `weightText`, `repsText`).
+- When the phone is unreachable, the Watch runs the set itself and keeps the finished set, with its UUID, until the phone confirms it. The phone confirms a set only after it has been saved successfully: never while saving is off after a failed load, and not after a failed save. Unconfirmed sets stay on the Watch and are sent again. Offline sets are added to history as they arrive, without the correction step, and can be deleted afterwards like any set. They are added through a separate path that never changes the phone's set in progress (`setPhase`, `setDraft`).
 - An offline set carries its UUID, the workout ID, the `LoggedExercise` ID, reps and `completedAt`. If the exercise was added on the Watch, the Watch creates the `LoggedExercise` ID when the exercise is added and also sends its `ExerciseType`; the phone adds that exercise to the workout only if its ID isn't there yet. The phone fills in the weight with ADR-011's pre-fill rule, where "this workout" is the set's own workout, not the active one; otherwise 0. Sets that arrive together are added in `completedAt` order, so each one sees the sets before it.
 - Offline sets pass the same validation as `completeSet`: reps 1 or more, weight 0 or more.
 - An offline set that fails validation, or whose workout no longer exists on the phone, is dropped and logged, and its ID is still recorded so resends are ignored. The Watch can't start a workout while the phone is unreachable. A missing workout means it was deleted on the phone, by the user or by the forgotten-workout rule.
