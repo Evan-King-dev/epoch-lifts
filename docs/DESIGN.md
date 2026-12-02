@@ -31,7 +31,7 @@ Views → ViewModels → Services / Persistence → Models
 | Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018), the custom exercise rules (`ExerciseCatalogue`, ADR-019) and the template rules and form draft (`TemplateList`, `TemplateDraft`, ADR-020) |
 | Services | Rep counting, rest alerts |
 | Persistence | Saving and loading workouts, custom exercises and templates behind protocols |
-| ViewModels | Screen state, input validation, service calls; input parsing is in `SetInput` and history rules in `WorkoutHistory` (ADR-011) |
+| ViewModels | Screen state, input validation, service calls; input parsing and checking are in `SetInput` and `SetDraft`, history rules in `WorkoutHistory` (ADR-011) |
 | Views | Layout and display; forward user actions to the ViewModel |
 
 Dependencies point one way. Models do not know about services, services do not know about views, and ViewModels do not import SwiftUI.
@@ -248,7 +248,7 @@ struct RepEvent: Sendable {
 **Status:** Implemented
 
 **Decision:**
-- `WorkoutViewModel` lives in the app target: it is iPhone screen state, and the Watch will have its own. Pure logic it uses, `SetInput` (parsing the weight and reps boxes) and `WorkoutHistory` (the rules for changing the list of workouts), lives in `WorkoutCore` so it is tested with `swift test`.
+- `WorkoutViewModel` lives in the app target: it is iPhone screen state, and the Watch will have its own. Pure logic it uses, `SetInput` (parsing the weight and reps boxes), `SetDraft` (one form's boxes and error message, shared by logging and editing a set) and `WorkoutHistory` (the rules for changing the list of workouts), lives in `WorkoutCore` so it is tested with `swift test`.
 - Set flow: `beginSet` → `finishSet` → `completeSet` or `cancelSet`. `completeSet` passes the typed reps to `correctCount(to:)` and saves the counter's `count` (ADR-009), so there is no separate correction step.
 - Manual counters skip the lifting phase: there is nothing to count during the set, so `beginSet` goes straight to the weight and reps boxes. The ViewModel decides this from the counter's `sourceType`, never its concrete type.
 - Validation: weight is 0 or more (0 = bodyweight); reps are a whole number of 1 or more.
