@@ -219,8 +219,8 @@ struct TemplateListViewModelTests {
         workouts.startWorkout(with: viewModel.plannedExercises(in: original))
         let exerciseID = try #require(workouts.activeWorkout?.exercises.first?.id)
         workouts.beginSet(for: exerciseID)
-        workouts.weightText = "135"
-        workouts.repsText = "5"
+        workouts.setDraft.weightText = "135"
+        workouts.setDraft.repsText = "5"
         workouts.completeSet()
         workouts.endWorkout()
         let ended = try #require(workouts.pastWorkouts.first)

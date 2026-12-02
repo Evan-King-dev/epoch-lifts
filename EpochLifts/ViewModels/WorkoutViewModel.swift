@@ -40,28 +40,16 @@ final class WorkoutViewModel {
 
     private(set) var setPhase: SetPhase = .notStarted
 
-    /// Text in the weight box, in pounds.
-    var weightText = ""
-
-    /// Text in the reps box.
-    var repsText = ""
-
-    /// Shown when the weight or reps box holds an invalid value.
-    private(set) var inputErrorMessage: String?
+    /// The weight and reps boxes of the set being logged.
+    var setDraft = SetDraft()
 
     /// The ID of the saved set the edit was opened on, or `nil` once it is saved or cancelled.
     /// It can name a set deleted mid-edit; use `editingSet` to tell whether an edit is open.
     private(set) var editingSetID: UUID?
 
-    /// Text in the edit's weight box, in pounds. Separate from `weightText` so an edit never
+    /// The weight and reps boxes of the open edit. Separate from `setDraft` so an edit never
     /// changes the set being logged.
-    var editWeightText = ""
-
-    /// Text in the edit's reps box.
-    var editRepsText = ""
-
-    /// Shown when the edit's weight or reps box holds an invalid value.
-    private(set) var editErrorMessage: String?
+    var editDraft = SetDraft()
 
     /// Shown when saved workouts couldn't be read or a save failed.
     private(set) var storageErrorMessage: String?
@@ -115,8 +103,6 @@ final class WorkoutViewModel {
     private static let cannotReadMessage = "Your saved workouts couldn't be read. New changes won't be saved."
     private static let newerVersionMessage =
         "Your saved workouts are from a newer version of the app. Update the app to see them. New changes won't be saved."
-    private static let invalidWeightMessage = "Enter a weight of 0 or more (0 means bodyweight)."
-    private static let invalidRepsMessage = "Enter reps as a whole number, 1 or more."
 
     private let storage: any WorkoutStorage
     private let repCounter: any RepCountingService
@@ -224,9 +210,9 @@ final class WorkoutViewModel {
               history.activeExercise(id: exerciseID) != nil
         else { return }
 
-        weightText = history.latestSet(forExerciseID: exerciseID).map { SetInput.text(forWeightLb: $0.weightLb) } ?? ""
-        repsText = ""
-        inputErrorMessage = nil
+        setDraft = SetDraft(
+            weightText: history.latestSet(forExerciseID: exerciseID).map { SetInput.text(forWeightLb: $0.weightLb) } ?? ""
+        )
 
         repCounter.reset()
         repCounter.startCounting()
@@ -245,11 +231,11 @@ final class WorkoutViewModel {
         repCounter.stopCounting()
 
         if repCounter.count > 0 {
-            repsText = String(repCounter.count)
+            setDraft.repsText = String(repCounter.count)
         } else if let previousSet = history.latestSet(forExerciseID: exerciseID) {
-            repsText = String(previousSet.reps)
+            setDraft.repsText = String(previousSet.reps)
         } else {
-            repsText = ""
+            setDraft.repsText = ""
         }
         setPhase = .enteringReps(exerciseID: exerciseID)
     }
@@ -258,25 +244,18 @@ final class WorkoutViewModel {
     /// the set. The saved rep count is read from the counter (ADR-009). Then starts a new
     /// rest of `restDuration(for:)`, replacing any rest still running (ADR-018).
     func completeSet() {
-        guard case .enteringReps(let exerciseID) = setPhase else { return }
-
-        guard let weightLb = SetInput.weightLb(from: weightText) else {
-            inputErrorMessage = Self.invalidWeightMessage
-            return
-        }
-        guard let reps = SetInput.reps(from: repsText) else {
-            inputErrorMessage = Self.invalidRepsMessage
-            return
-        }
+        guard case .enteringReps(let exerciseID) = setPhase,
+              let input = setDraft.validated()
+        else { return }
         guard let exercise = history.activeExercise(id: exerciseID) else {
             cancelSet()
             return
         }
 
-        repCounter.correctCount(to: reps)
+        repCounter.correctCount(to: input.reps)
         let set = LoggedSet(
             reps: repCounter.count,
-            weightLb: weightLb,
+            weightLb: input.weightLb,
             completedAt: now(),
             repSource: repCounter.sourceType
         )
@@ -341,30 +320,21 @@ final class WorkoutViewModel {
     func beginEdit(setID: UUID) {
         guard let set = history.loggedSet(id: setID) else { return }
         editingSetID = setID
-        editWeightText = SetInput.text(forWeightLb: set.weightLb)
-        editRepsText = String(set.reps)
-        editErrorMessage = nil
+        editDraft = SetDraft(weightText: SetInput.text(forWeightLb: set.weightLb), repsText: String(set.reps))
     }
 
-    /// Validates the edit boxes like `completeSet()`, then changes the set's weight and reps
-    /// and saves. Its ID, completion time and rep source never change. If the set was deleted
-    /// while editing, the edit closes without changing or saving anything.
+    /// Validates the edit boxes with the same rules as `completeSet()`, then changes the set's
+    /// weight and reps and saves. Its ID, completion time and rep source never change. If the
+    /// set was deleted while editing, the edit closes without changing or saving anything.
     func saveEdit() {
         guard let setID = editingSetID else { return }
         guard history.loggedSet(id: setID) != nil else {
             cancelEdit()
             return
         }
-        guard let weightLb = SetInput.weightLb(from: editWeightText) else {
-            editErrorMessage = Self.invalidWeightMessage
-            return
-        }
-        guard let reps = SetInput.reps(from: editRepsText) else {
-            editErrorMessage = Self.invalidRepsMessage
-            return
-        }
+        guard let input = editDraft.validated() else { return }
 
-        history.editSet(id: setID, weightLb: weightLb, reps: reps)
+        history.editSet(id: setID, weightLb: input.weightLb, reps: input.reps)
         save()
         cancelEdit()
     }
@@ -372,9 +342,7 @@ final class WorkoutViewModel {
     /// Closes the edit without changing anything.
     func cancelEdit() {
         editingSetID = nil
-        editWeightText = ""
-        editRepsText = ""
-        editErrorMessage = nil
+        editDraft = SetDraft()
     }
 
     // MARK: - Deleting
@@ -413,9 +381,7 @@ final class WorkoutViewModel {
     private func clearSet() {
         repCounter.reset()
         setPhase = .notStarted
-        weightText = ""
-        repsText = ""
-        inputErrorMessage = nil
+        setDraft = SetDraft()
     }
 
     private func save() {

@@ -9,23 +9,13 @@ struct EditSetView: View {
     var body: some View {
         NavigationStack {
             Form {
-                LabeledContent("Weight (lb)") {
-                    TextField("0", text: $viewModel.editWeightText)
-                        .keyboardType(.decimalPad)
-                }
-                LabeledContent("Reps") {
-                    TextField("0", text: $viewModel.editRepsText)
-                        .keyboardType(.numberPad)
-                }
-                if let message = viewModel.editErrorMessage {
-                    Text(message)
-                }
-                Button("Save changes") {
-                    viewModel.saveEdit()
-                }
-                Button("Cancel") {
-                    viewModel.cancelEdit()
-                }
+                SetFormRows(
+                    draft: $viewModel.editDraft,
+                    saveTitle: "Save changes",
+                    cancelTitle: "Cancel",
+                    onSave: { viewModel.saveEdit() },
+                    onCancel: { viewModel.cancelEdit() }
+                )
             }
             .navigationTitle("Edit set")
         }

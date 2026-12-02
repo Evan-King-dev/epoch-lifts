@@ -23,23 +23,13 @@ struct LogSetView: View {
             }
 
         case .enteringReps(let id) where id == exerciseID:
-            LabeledContent("Weight (lb)") {
-                TextField("0", text: $viewModel.weightText)
-                    .keyboardType(.decimalPad)
-            }
-            LabeledContent("Reps") {
-                TextField("0", text: $viewModel.repsText)
-                    .keyboardType(.numberPad)
-            }
-            if let message = viewModel.inputErrorMessage {
-                Text(message)
-            }
-            Button("Save set") {
-                viewModel.completeSet()
-            }
-            Button("Cancel set") {
-                viewModel.cancelSet()
-            }
+            SetFormRows(
+                draft: $viewModel.setDraft,
+                saveTitle: "Save set",
+                cancelTitle: "Cancel set",
+                onSave: { viewModel.completeSet() },
+                onCancel: { viewModel.cancelSet() }
+            )
 
         default:
             EmptyView()

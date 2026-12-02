@@ -322,8 +322,8 @@ struct ExerciseCatalogueViewModelTests {
         #expect(workouts.activeWorkout == workoutBefore)
         #expect(workoutStorage.loadWorkouts() == [workoutBefore])
 
-        workouts.weightText = "135"
-        workouts.repsText = "8"
+        workouts.setDraft.weightText = "135"
+        workouts.setDraft.repsText = "8"
         workouts.completeSet()
         let exercise = try #require(workouts.activeWorkout?.exercises.first)
         #expect(exercise.exercise == hackSquat.exercise)
