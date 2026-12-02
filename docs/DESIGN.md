@@ -28,7 +28,7 @@ Views → ViewModels → Services / Persistence → Models
 
 | Layer | Responsibility |
 |---|---|
-| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018), the custom exercise rules (`ExerciseCatalogue`, ADR-019) and the template rules and form draft (`TemplateList`, `TemplateDraft`, ADR-020) |
+| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018), the custom exercise rules (`ExerciseCatalogue`, ADR-019) and the template rules and form draft (`TemplateList`, `TemplateDraft`, ADR-020) and exercise stats (`ExerciseHistory`, ADR-021) |
 | Services | Rep counting, rest alerts |
 | Persistence | Saving and loading workouts, custom exercises and templates behind protocols |
 | ViewModels | Screen state, input validation, service calls; input parsing and checking are in `SetInput` and `SetDraft`, history rules in `WorkoutHistory` (ADR-011) |
@@ -327,6 +327,22 @@ struct RepEvent: Sendable {
 
 **Consequences:** A template's copy can hold an older name, so every screen that shows one must use the lookup. A separate file means a newer template format never stops workouts from loading.
 
+#### ADR-021: Exercise stats are derived, never stored
+
+**Status:** Implemented
+
+**Context:** Exercise history shows every session of one exercise, "last time" while logging, and personal records. Saved sets can be edited and deleted at any time (ADR-011), and later the Watch and offline sets (ADR-015) will add sets by other paths.
+
+**Decision:**
+- `ExerciseHistory`, a pure value type in `WorkoutCore`, is built from the saved workouts each time it is shown. Nothing it returns is saved.
+- Sets are grouped by `ExerciseType.id`, so renamed copies count. A workout with several copies of an exercise gives one session, its sets merged in `completedAt` order.
+- The workout in progress counts towards sessions and records, but "last time" is the newest ended session.
+- Records are the heaviest set (ties go to more reps; none if every set is bodyweight) and the most reps in one set (ties go to the heavier weight). A full tie goes to the earliest set. No estimated 1RM.
+
+**Alternatives:** caching records in `workouts.json` (faster to show, but every edit, delete and new path for adding sets would have to update the cache, and a missed update would leave a wrong record saved).
+
+**Consequences:** Every edit, delete and future source of sets is reflected without extra code. Each screen rescans all workouts; fine at a lifter's data size, and a cache can be added later without a format change.
+
 ADR-012 to 017 are proposed; see [ROADMAP.md](ROADMAP.md).
 
 ## 4. Testing
@@ -353,5 +369,6 @@ ADR-012 to 017 are proposed; see [ROADMAP.md](ROADMAP.md).
 10. Rest timer (ADR-018)
 11. Custom exercises (ADR-019): models, storage and catalogue rules first, then the app
 12. Workout templates (ADR-020): models, storage and list rules first, then the app
+13. Exercise history (ADR-021): sessions, "last time" and personal records derived from saved sets
 
 V0.2 (Apple Watch): watchOS app, workout session and motion recording, file transfer, replay counter, rep detection, live rep events on the iPhone, range-of-motion validation.
