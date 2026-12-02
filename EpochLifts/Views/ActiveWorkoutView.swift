@@ -25,14 +25,24 @@ struct ActiveWorkoutView: View {
 
                 ForEach(workout.exercises) { exercise in
                     Section {
-                        Text(exercise.exercise.name)
-                            .swipeActions {
-                                // No destructive role: it could remove the row before the delete is confirmed.
-                                Button("Delete") {
-                                    exerciseToDelete = exercise
-                                    isConfirmingDeleteExercise = true
-                                }
+                        NavigationLink(exercise.exercise.name) {
+                            ExerciseHistoryView(
+                                viewModel: viewModel,
+                                exerciseTypeID: exercise.exercise.id,
+                                exerciseName: exercise.exercise.name
+                            )
+                        }
+                        .swipeActions {
+                            // No destructive role: it could remove the row before the delete is confirmed.
+                            Button("Delete") {
+                                exerciseToDelete = exercise
+                                isConfirmingDeleteExercise = true
                             }
+                        }
+
+                        if let lastSession = viewModel.exerciseHistory(forTypeID: exercise.exercise.id).lastSession {
+                            Text("Last time: \(lastTimeText(lastSession))")
+                        }
 
                         LabeledContent("Rest", value: plannedRestText(for: exercise))
 
@@ -93,6 +103,16 @@ struct ActiveWorkoutView: View {
         let text = restTimeText(viewModel.restDuration(for: exercise))
         return exercise.restDuration == nil ? "\(text) (default)" : text
     }
+
+    /// A session's sets on one line, e.g. "135 × 8, 135 × 7", with 0 lb shown as bodyweight.
+    private func lastTimeText(_ session: ExerciseSession) -> String {
+        session.sets
+            .map { set in
+                let weight = set.weightLb == 0 ? "Bodyweight" : SetInput.text(forWeightLb: set.weightLb)
+                return "\(weight) × \(set.reps)"
+            }
+            .joined(separator: ", ")
+    }
 }
 
 #Preview {
@@ -103,7 +123,17 @@ struct ActiveWorkoutView: View {
             LoggedSet(reps: 6, weightLb: 145, completedAt: .now, repSource: .manual),
         ]
     )
-    let storage = InMemoryWorkoutStorage(workouts: [Workout(startedAt: .now, exercises: [bench])])
+    let past = Workout(
+        startedAt: .now.addingTimeInterval(-86_400),
+        endedAt: .now.addingTimeInterval(-82_800),
+        exercises: [
+            LoggedExercise(exercise: ExerciseType.defaults[0], sets: [
+                LoggedSet(reps: 8, weightLb: 135, completedAt: .now.addingTimeInterval(-86_000), repSource: .manual),
+                LoggedSet(reps: 7, weightLb: 135, completedAt: .now.addingTimeInterval(-85_800), repSource: .manual),
+            ])
+        ]
+    )
+    let storage = InMemoryWorkoutStorage(workouts: [past, Workout(startedAt: .now, exercises: [bench])])
     NavigationStack {
         ActiveWorkoutView(
             viewModel: WorkoutViewModel(storage: storage, repCounter: ManualRepCounter(), restAlert: SilentRestAlert()),
