@@ -45,7 +45,7 @@ Later: exercise search and filter, notes, plate calculator, Apple Health export 
 
 ## Proposed decisions
 
-These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 and ADR-019 are recorded there.
+These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 to ADR-020 are recorded there.
 
 ### ADR-012: Rep detection on the Watch
 
