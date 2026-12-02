@@ -27,7 +27,8 @@ struct ActiveWorkoutView: View {
                     Section {
                         Text(exercise.exercise.name)
                             .swipeActions {
-                                Button("Delete", role: .destructive) {
+                                // No destructive role: it could remove the row before the delete is confirmed.
+                                Button("Delete") {
                                     exerciseToDelete = exercise
                                     isConfirmingDeleteExercise = true
                                 }

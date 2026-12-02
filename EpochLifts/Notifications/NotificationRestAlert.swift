@@ -43,6 +43,11 @@ final class NotificationRestAlert: NSObject, RestAlert, UNUserNotificationCenter
                 content.sound = .default
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
                 try await center.add(UNNotificationRequest(identifier: Self.requestID, content: content, trigger: trigger))
+                // `cancel()` may have run while the request was being added, so its removal
+                // came too early and would leave this notification behind.
+                if Task.isCancelled {
+                    center.removePendingNotificationRequests(withIdentifiers: [Self.requestID])
+                }
             } catch {
                 logger.error("Scheduling the rest notification failed: \(String(describing: error), privacy: .public)")
             }
