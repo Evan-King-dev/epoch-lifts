@@ -1220,6 +1220,20 @@ struct WorkoutViewModelTests {
         #expect(alert.calls == [.schedule(endsAt)])
     }
 
+    @Test func restStartsWhenSetIsCompleted() throws {
+        let clock = TestClock(now: fixedDate)
+        let viewModel = makeViewModel(now: {
+            defer { clock.now = clock.now.addingTimeInterval(1) }
+            return clock.now
+        })
+        let exerciseID = try startWorkoutWithBench(viewModel)
+
+        logSet(viewModel, exerciseID: exerciseID, weight: "135", reps: "5")
+
+        let completedAt = try #require(viewModel.activeWorkout?.exercises.last?.sets.last?.completedAt)
+        #expect(viewModel.restTimer.endsAt == completedAt.addingTimeInterval(RestTimer.defaultDuration))
+    }
+
     @Test func invalidSetDoesNotStartRest() throws {
         let alert = FakeRestAlert()
         let viewModel = makeViewModel(restAlert: alert)

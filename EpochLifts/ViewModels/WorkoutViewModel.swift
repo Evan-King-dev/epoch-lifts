@@ -253,10 +253,11 @@ final class WorkoutViewModel {
         }
 
         repCounter.correctCount(to: input.reps)
+        let completedAt = now()
         let set = LoggedSet(
             reps: repCounter.count,
             weightLb: input.weightLb,
-            completedAt: now(),
+            completedAt: completedAt,
             repSource: repCounter.sourceType
         )
         guard history.addSet(set, toExerciseID: exerciseID) else {
@@ -265,7 +266,7 @@ final class WorkoutViewModel {
         }
         save()
         clearSet()
-        restAlert.schedule(at: restTimer.start(at: now(), duration: restDuration(for: exercise)))
+        restAlert.schedule(at: restTimer.start(at: completedAt, duration: restDuration(for: exercise)))
     }
 
     /// Discards the set in progress without saving anything.
