@@ -11,6 +11,8 @@ struct WorkoutListView: View {
     @State private var isShowingActiveWorkout = false
     @State private var isConfirmingDeleteTemplate = false
     @State private var templateToDelete: WorkoutTemplate?
+    @State private var isConfirmingDeleteWorkout = false
+    @State private var workoutToDelete: Workout?
     @State private var templateToEdit: WorkoutTemplate?
     @State private var isShowingNewTemplate = false
 
@@ -69,8 +71,10 @@ struct WorkoutListView: View {
                             }
                         }
                         .swipeActions {
-                            Button("Delete", role: .destructive) {
-                                viewModel.deleteWorkout(id: workout.id)
+                            // No destructive role: it could remove the row before the delete is confirmed.
+                            Button("Delete") {
+                                workoutToDelete = workout
+                                isConfirmingDeleteWorkout = true
                             }
                         }
                     }
@@ -91,6 +95,18 @@ struct WorkoutListView: View {
                 }
             } message: { _ in
                 Text("This can't be undone. Your workouts aren't affected.")
+            }
+            .confirmationDialog(
+                "Delete this workout?",
+                isPresented: $isConfirmingDeleteWorkout,
+                titleVisibility: .visible,
+                presenting: workoutToDelete
+            ) { workout in
+                Button("Delete workout from \(workoutDateText(workout.startedAt))", role: .destructive) {
+                    viewModel.deleteWorkout(id: workout.id)
+                }
+            } message: { _ in
+                Text("This can't be undone.")
             }
             .navigationDestination(isPresented: $isShowingActiveWorkout) {
                 ActiveWorkoutView(viewModel: viewModel, exerciseCatalogue: exerciseCatalogue)
