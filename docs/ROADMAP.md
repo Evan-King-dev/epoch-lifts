@@ -17,7 +17,7 @@ What comes next, and the design decisions proposed for it. Decisions already in 
 
 In order:
 
-1. Exercise history: every past session of one exercise (one per workout, all copies' sets merged in `completedAt` order), "last time" shown inline while logging, PRs and estimated 1RM from individual sets grouped by `ExerciseType.id`; charts after styling starts.
+1. Exercise history: every past session of one exercise (one per workout, all copies' sets merged in `completedAt` order), "last time" shown inline while logging, PRs from individual sets grouped by `ExerciseType.id`; charts after styling starts.
 2. CSV/JSON export via the share sheet.
 
 Later: exercise search and filter, notes, plate calculator, Apple Health export with V0.2.

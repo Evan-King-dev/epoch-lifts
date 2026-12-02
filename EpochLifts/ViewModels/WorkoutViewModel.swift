@@ -94,6 +94,12 @@ final class WorkoutViewModel {
         history.pastWorkouts
     }
 
+    /// Sessions and personal records for one exercise type, including the workout in
+    /// progress. Derived from saved sets on each call, never stored.
+    func exerciseHistory(forTypeID exerciseTypeID: String) -> ExerciseHistory {
+        history.exerciseHistory(forTypeID: exerciseTypeID)
+    }
+
     /// How long after its last activity an active workout counts as forgotten (ADR-011).
     static let forgottenWorkoutCutoff = WorkoutHistory.forgottenWorkoutCutoff
 

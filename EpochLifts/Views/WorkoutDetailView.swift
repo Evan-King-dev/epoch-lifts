@@ -31,14 +31,20 @@ struct WorkoutDetailView: View {
 
                 ForEach(workout.exercises) { exercise in
                     Section {
-                        Text(exercise.exercise.name)
-                            .swipeActions {
-                                // No destructive role: it could remove the row before the delete is confirmed.
-                                Button("Delete") {
-                                    exerciseToDelete = exercise
-                                    isConfirmingDeleteExercise = true
-                                }
+                        NavigationLink(exercise.exercise.name) {
+                            ExerciseHistoryView(
+                                viewModel: viewModel,
+                                exerciseTypeID: exercise.exercise.id,
+                                exerciseName: exercise.exercise.name
+                            )
+                        }
+                        .swipeActions {
+                            // No destructive role: it could remove the row before the delete is confirmed.
+                            Button("Delete") {
+                                exerciseToDelete = exercise
+                                isConfirmingDeleteExercise = true
                             }
+                        }
 
                         LoggedSetRows(viewModel: viewModel, exercise: exercise)
                     }
