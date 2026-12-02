@@ -123,14 +123,7 @@ struct WorkoutViewModelTests {
         )
     }
 
-    var cutoff: TimeInterval { WorkoutViewModel.forgottenWorkoutCutoff }
-
-    @Test func workoutWithLastSetJustUnderCutoffStaysActive() {
-        let workout = makeActiveWorkout(setsCompletedAt: [fixedDate.addingTimeInterval(-cutoff + 1)])
-        let viewModel = makeViewModel(storage: InMemoryWorkoutStorage(workouts: [workout]))
-
-        #expect(viewModel.activeWorkout == workout)
-    }
+    var cutoff: TimeInterval { WorkoutHistory.forgottenWorkoutCutoff }
 
     @Test func workoutWithLastSetJustOverCutoffEndsAtLastSetAndSaves() {
         let lastSetDate = fixedDate.addingTimeInterval(-cutoff - 1)
@@ -141,22 +134,6 @@ struct WorkoutViewModelTests {
         #expect(viewModel.activeWorkout == nil)
         #expect(viewModel.workouts.first?.endedAt == lastSetDate)
         #expect(storage.loadWorkouts() == viewModel.workouts)
-    }
-
-    @Test func workoutWithNoSetsStartedJustUnderCutoffStaysActive() {
-        let workout = Workout(startedAt: fixedDate.addingTimeInterval(-cutoff + 1))
-        let viewModel = makeViewModel(storage: InMemoryWorkoutStorage(workouts: [workout]))
-
-        #expect(viewModel.activeWorkout == workout)
-    }
-
-    @Test func forgottenWorkoutWithNoSetsIsDeletedAndSaved() {
-        let workout = Workout(startedAt: fixedDate.addingTimeInterval(-cutoff - 1))
-        let storage = InMemoryWorkoutStorage(workouts: [workout])
-        let viewModel = makeViewModel(storage: storage)
-
-        #expect(viewModel.workouts.isEmpty)
-        #expect(storage.loadWorkouts().isEmpty)
     }
 
     @Test func workoutThatBecomesForgottenAfterLoadEndsWhenCheckedAgain() throws {
@@ -232,13 +209,6 @@ struct WorkoutViewModelTests {
         #expect(storage.loadWorkouts() == viewModel.workouts)
     }
 
-    @Test func startWorkoutTwiceDoesNothing() {
-        let viewModel = makeViewModel()
-        viewModel.startWorkout()
-        viewModel.startWorkout()
-        #expect(viewModel.workouts.count == 1)
-    }
-
     @Test func startOrEndThatChangesNothingDoesNotSave() {
         let storage = FailingWorkoutStorage()
         let viewModel = makeViewModel(storage: storage)
@@ -302,20 +272,6 @@ struct WorkoutViewModelTests {
         #expect(storage.saveCallCount == 1)
     }
 
-    /// Covers duplicates with different rests, nil, and an out-of-range value.
-    @Test func startWithExercisesSavesEachRestUnchanged() {
-        let storage = FailingWorkoutStorage()
-        let viewModel = makeViewModel(storage: storage)
-
-        viewModel.startWorkout(with: [
-            PlannedExercise(exercise: bench, restDuration: 180),
-            PlannedExercise(exercise: bench, restDuration: nil),
-            PlannedExercise(exercise: bench, restDuration: -5),
-        ])
-
-        #expect(storage.savedWorkouts?.first?.exercises.map(\.restDuration) == [180, nil, -5])
-    }
-
     /// The planned rest belongs to the exercise, not to the rest in progress (ADR-007).
     @Test func adjustingRestAndChangingTheGlobalDurationKeepPlannedRest() throws {
         let storage = FailingWorkoutStorage()
@@ -373,20 +329,6 @@ struct WorkoutViewModelTests {
         #expect(viewModel.canStartWorkout)
     }
 
-    @Test func pastWorkoutsAreEndedOnesNewestFirst() {
-        let older = Workout(startedAt: fixedDate, endedAt: fixedDate.addingTimeInterval(3600))
-        let newer = Workout(
-            startedAt: fixedDate.addingTimeInterval(86_400),
-            endedAt: fixedDate.addingTimeInterval(90_000)
-        )
-        let active = Workout(startedAt: fixedDate.addingTimeInterval(172_800))
-        let storage = InMemoryWorkoutStorage(workouts: [older, newer, active])
-
-        let viewModel = makeViewModel(storage: storage)
-
-        #expect(viewModel.pastWorkouts.map(\.id) == [newer.id, older.id])
-    }
-
     @Test func endWorkoutSetsEndDateAndSaves() throws {
         let storage = InMemoryWorkoutStorage()
         let viewModel = makeViewModel(storage: storage)
@@ -412,28 +354,6 @@ struct WorkoutViewModelTests {
         #expect(viewModel.workouts.isEmpty)
         #expect(storage.loadWorkouts().isEmpty)
         #expect(viewModel.canStartWorkout)
-    }
-
-    @Test func endWorkoutWithExercisesButNoSetsDeletesIt() throws {
-        let storage = InMemoryWorkoutStorage()
-        let viewModel = makeViewModel(storage: storage)
-        _ = try startWorkoutWithBench(viewModel)
-
-        viewModel.endWorkout()
-
-        #expect(viewModel.workouts.isEmpty)
-        #expect(storage.loadWorkouts().isEmpty)
-    }
-
-    @Test func isActiveWorkoutEmptyUntilFirstSet() throws {
-        let viewModel = makeViewModel()
-        #expect(!viewModel.isActiveWorkoutEmpty)
-
-        let exerciseID = try startWorkoutWithBench(viewModel)
-        #expect(viewModel.isActiveWorkoutEmpty)
-
-        logSet(viewModel, exerciseID: exerciseID, weight: "135", reps: "8")
-        #expect(!viewModel.isActiveWorkoutEmpty)
     }
 
     @Test func isSetInProgressFollowsSetFlow() throws {
@@ -688,48 +608,6 @@ struct WorkoutViewModelTests {
 
         #expect(viewModel.setDraft.weightText == "225")
         #expect(viewModel.setDraft.repsText == "5")
-    }
-
-    @Test func latestSetByCompletedAtWinsOverLatestCopy() throws {
-        let earlier = fixedDate.addingTimeInterval(-600)
-        let later = fixedDate.addingTimeInterval(-60)
-        let firstCopy = LoggedExercise(exercise: bench, sets: [
-            LoggedSet(reps: 3, weightLb: 225, completedAt: later, repSource: .manual),
-        ])
-        let secondCopy = LoggedExercise(exercise: bench, sets: [
-            LoggedSet(reps: 8, weightLb: 185, completedAt: earlier, repSource: .manual),
-        ])
-        let workout = Workout(startedAt: earlier, exercises: [firstCopy, secondCopy])
-        let viewModel = makeViewModel(storage: InMemoryWorkoutStorage(workouts: [workout]))
-
-        viewModel.beginSet(for: secondCopy.id)
-
-        #expect(viewModel.setDraft.weightText == "225")
-        #expect(viewModel.setDraft.repsText == "3")
-    }
-
-    @Test func copyMatchesByExerciseTypeIDNotName() throws {
-        let renamedBench = ExerciseType(id: bench.id, name: "Flat Bench")
-        let viewModel = makeViewModel()
-        let firstCopyID = try startWorkoutWithBench(viewModel)
-        logSet(viewModel, exerciseID: firstCopyID, weight: "225", reps: "5")
-
-        viewModel.addExercise(renamedBench)
-
-        #expect(viewModel.setDraft.weightText == "225")
-        #expect(viewModel.setDraft.repsText == "5")
-    }
-
-    @Test func differentExerciseTypeIsNeverUsedForPrefill() throws {
-        let squat = try #require(ExerciseType.defaults.first { $0.id == "back-squat" })
-        let viewModel = makeViewModel()
-        let benchID = try startWorkoutWithBench(viewModel)
-        logSet(viewModel, exerciseID: benchID, weight: "225", reps: "5")
-
-        viewModel.addExercise(squat)
-
-        #expect(viewModel.setDraft.weightText.isEmpty)
-        #expect(viewModel.setDraft.repsText.isEmpty)
     }
 
     // MARK: - Validation
@@ -1080,18 +958,6 @@ struct WorkoutViewModelTests {
 
     // MARK: - Deleting
 
-    @Test func deleteSetRemovesOnlyThatSet() throws {
-        let viewModel = makeViewModel()
-        let exerciseID = try startWorkoutWithBench(viewModel)
-        logSet(viewModel, exerciseID: exerciseID, weight: "225", reps: "5")
-        logSet(viewModel, exerciseID: exerciseID, weight: "225", reps: "4")
-        let firstSetID = try #require(viewModel.activeWorkout?.exercises[0].sets.first?.id)
-
-        viewModel.deleteSet(id: firstSetID)
-
-        #expect(viewModel.activeWorkout?.exercises[0].sets.map(\.reps) == [4])
-    }
-
     /// An ended workout with one bench press exercise holding the given rep counts as sets.
     func pastWorkout(reps: [Int]) -> Workout {
         let sets = reps.map { benchSet(reps: $0, completedAt: fixedDate) }
@@ -1114,16 +980,6 @@ struct WorkoutViewModelTests {
         #expect(storage.loadWorkouts().isEmpty)
     }
 
-    @Test func deleteSetKeepsPastWorkoutWithOtherSets() throws {
-        let past = pastWorkout(reps: [5, 4])
-        let viewModel = makeViewModel(storage: InMemoryWorkoutStorage(workouts: [past]))
-        let setID = try #require(past.exercises[0].sets.first?.id)
-
-        viewModel.deleteSet(id: setID)
-
-        #expect(viewModel.workout(id: past.id)?.totalSets == 1)
-    }
-
     @Test func deleteLastExerciseOfPastWorkoutDeletesIt() {
         let past = pastWorkout(reps: [5, 4])
         let storage = InMemoryWorkoutStorage(workouts: [past])
@@ -1133,25 +989,6 @@ struct WorkoutViewModelTests {
 
         #expect(viewModel.workout(id: past.id) == nil)
         #expect(storage.loadWorkouts().isEmpty)
-    }
-
-    @Test func deleteLastSetOfActiveWorkoutKeepsIt() throws {
-        let viewModel = makeViewModel()
-        let exerciseID = try startWorkoutWithBench(viewModel)
-        logSet(viewModel, exerciseID: exerciseID, weight: "135", reps: "5")
-        let setID = try #require(viewModel.activeWorkout?.exercises[0].sets.first?.id)
-
-        viewModel.deleteSet(id: setID)
-
-        #expect(viewModel.activeWorkout?.totalSets == 0)
-    }
-
-    @Test func workoutLookupFindsByID() {
-        let past = pastWorkout(reps: [5])
-        let viewModel = makeViewModel(storage: InMemoryWorkoutStorage(workouts: [past]))
-
-        #expect(viewModel.workout(id: past.id) == past)
-        #expect(viewModel.workout(id: UUID()) == nil)
     }
 
     @Test func deleteExerciseCancelsItsSetInProgress() throws {

@@ -100,9 +100,6 @@ final class WorkoutViewModel {
         history.exerciseHistory(forTypeID: exerciseTypeID)
     }
 
-    /// How long after its last activity an active workout counts as forgotten (ADR-011).
-    static let forgottenWorkoutCutoff = WorkoutHistory.forgottenWorkoutCutoff
-
     /// The settings key for `restDuration`. Changing it resets every user's chosen duration.
     static let restDurationKey = "restDurationSeconds"
 
@@ -193,7 +190,7 @@ final class WorkoutViewModel {
     }
 
     /// Ends the workout in progress at its last activity if that was more than
-    /// `forgottenWorkoutCutoff` ago, the same way `endWorkout()` does (ADR-011).
+    /// `WorkoutHistory.forgottenWorkoutCutoff` ago, the same way `endWorkout()` does (ADR-011).
     /// Runs after a successful load and whenever the app becomes active, since the app may
     /// stay in memory for days. On launch it runs twice; the second run finds nothing to end.
     func endForgottenWorkout() {

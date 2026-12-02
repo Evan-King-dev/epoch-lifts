@@ -13,15 +13,6 @@ What comes next, and the design decisions proposed for it. Decisions already in 
 
 ## Planned features
 
-### After V0.1
-
-In order:
-
-1. Exercise history: every past session of one exercise (one per workout, all copies' sets merged in `completedAt` order), "last time" shown inline while logging, PRs from individual sets grouped by `ExerciseType.id`; charts after styling starts.
-2. CSV/JSON export via the share sheet.
-
-Later: exercise search and filter, notes, plate calculator, Apple Health export with V0.2.
-
 ### V0.2: Apple Watch
 
 - watchOS app `EpochLiftsWatch`: start and stop sets, live rep count.
@@ -32,7 +23,14 @@ Later: exercise search and filter, notes, plate calculator, Apple Health export 
 - Live rep counts on the iPhone and range-of-motion validation.
 - Optional: a live raw motion graph.
 - The Watch starts with Start/Finish buttons; automatic set start and end is a later option, and button-marked sets become its training data.
+- Apple Health export.
 - Rest timer on the Watch: avoid a double alert (the mirrored phone notification plus a Watch haptic), and decide whether `beginSet` from the Watch stops the rest, since Watch Start is pressed before lifting.
+
+### After V0.2
+
+- CSV/JSON export via the share sheet.
+
+Later: exercise search and filter, notes, plate calculator, exercise history charts once styling starts.
 
 ### V0.3: Feedback and ML
 
