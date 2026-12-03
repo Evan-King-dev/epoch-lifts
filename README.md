@@ -46,13 +46,13 @@ Views  →  ViewModels  →  Services / Persistence  →  Models
   `ManualRepCounter` · test fakes; `WatchRepCounter` and `ReplayRepCounter` planned (V0.2)
 - **Composition root:** all real implementations are wired together in one place, so a new rep source or storage backend needs no changes to views or ViewModels.
 - **Shared Swift package (`WorkoutCore`)** holds the models, persistence, rep counting and input parsing, and later the rep-detection code, for both the iOS and watchOS apps.
-- **Edge processing on the Watch (planned, V0.2):** rep detection runs on the Watch and sends small `RepEvent`s to the phone live. The raw ~100 Hz motion recording transfers after each set.
+- **Edge processing on the Watch (planned, V0.2):** after each set, rep detection runs on the Watch over the whole recording and sends a small count message to the phone. The raw ~100 Hz motion recording transfers separately.
 
 ```
 Watch                                            iPhone
 CoreMotion ~100 Hz
-  → rep detection (WorkoutCore)
-  → RepEvent ─────── live, tiny messages ───────▶ WatchRepCounter → ViewModel → UI
+  → rep detection after the set (WorkoutCore)
+  → RepEvents ────── tiny message at Finish ────▶ WatchRepCounter → ViewModel → UI
   → raw recording ── file transfer after set ───▶ saved for replay tests + ML
 ```
 
