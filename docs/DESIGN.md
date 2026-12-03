@@ -343,7 +343,7 @@ struct RepEvent: Sendable {
 
 **Consequences:** Every edit, delete and future source of sets is reflected without extra code. Each screen rescans all workouts; fine at a lifter's data size, and a cache can be added later without a format change.
 
-ADR-012 to 017 are proposed; see [ROADMAP.md](ROADMAP.md).
+ADR-012 to 017 and ADR-022 are proposed; see [ROADMAP.md](ROADMAP.md).
 
 ## 4. Testing
 
@@ -371,4 +371,14 @@ ADR-012 to 017 are proposed; see [ROADMAP.md](ROADMAP.md).
 12. Workout templates (ADR-020): models, storage and list rules first, then the app
 13. Exercise history (ADR-021): sessions, "last time" and personal records derived from saved sets
 
-V0.2 (Apple Watch): watchOS app, workout session and motion recording, file transfer, replay counter, rep detection, live rep events on the iPhone, range-of-motion validation.
+V0.2 (Apple Watch), stage 1: get motion data off the Watch, then a simple rep detector. No change to `workouts.json`.
+
+14. Recording format (ADR-017): writer and reader in `WorkoutCore`, tests first, plus a Python reader
+15. watchOS target `EpochLiftsWatch` (`com.evanking.EpochLifts.watchkitapp`): companion app only, watchOS 10, skeleton screens
+16. Watch recorder: workout session per visit, exercise picker, Start and Finish, labelling with the crown (ADR-022)
+17. Transfer to the phone, confirm-then-delete, and a plain recordings list with Share and Delete (ADR-022)
+18. Data collection and a Python detector prototype with raw-vs-filtered plots
+19. Swift rep detector in `WorkoutCore` with fixture regression tests (ADR-012, ADR-013)
+20. In recording mode, the Watch shows the detected count beside the entered one
+
+V0.2, later stages: replay counter, the Watch count in the phone's set flow (ADR-015, ADR-016), range-of-motion validation.

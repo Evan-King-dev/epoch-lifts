@@ -15,9 +15,9 @@ What comes next, and the design decisions proposed for it. Decisions already in 
 
 ### V0.2: Apple Watch
 
-- watchOS app `EpochLiftsWatch`: start and stop sets, live rep count.
+- watchOS app `EpochLiftsWatch`: start and stop sets; the count appears after each set (ADR-012). A live count during the set is a later, display-only option.
 - `HKWorkoutSession` keeps the app and sensors running when the wrist is lowered.
-- Raw motion recording on the Watch, transferred to the phone after each set.
+- Raw motion recording on the Watch, labelled at the gym and transferred to the phone after each set (ADR-022).
 - Rep detection in `WorkoutCore`, with regression tests on recorded and synthetic data.
 - `ReplayRepCounter` for simulator work and demos without a Watch.
 - Live rep counts on the iPhone and range-of-motion validation.
@@ -43,35 +43,53 @@ Later: exercise search and filter, notes, plate calculator, exercise history cha
 
 ## Proposed decisions
 
-These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 to ADR-020 are recorded there.
+These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 to ADR-021 are recorded there. The next free number is ADR-023.
 
-### ADR-012: Rep detection on the Watch
-
-**Status:** Proposed (V0.2)
-
-**Context:** WatchConnectivity is not built for continuous streaming at ~100 Hz. Messages can be delayed, batched or dropped.
-
-**Decision:**
-- Detect reps on the Watch and send only `RepEvent`s to the phone during a set.
-- Record raw motion to a file on the Watch and transfer it after each set.
-- The Watch does the counting. When the phone is reachable, the Watch's count fills the phone's reps box, which has the final say (ADR-015). If the phone is unreachable, the Watch keeps counting and syncs later.
-
-**Consequences:** The phone shows reps within about a second, and complete raw data still reaches the phone for testing and ML. Detection code must run on both platforms (see ADR-005).
-
-### ADR-013: Replay counter
+### ADR-012: Rep detection on the Watch, after the set
 
 **Status:** Proposed (V0.2)
 
-**Context:** The simulators provide no motion data, and testing at the gym is slow.
+**Context:** WatchConnectivity is not built for continuous streaming at ~100 Hz: messages can be delayed, batched or dropped, and file transfers are queued. Detecting reps while they happen means deciding before a rep is over, with filters that can only look backwards.
 
 **Decision:**
-- Regression tests call the detection function directly on recorded samples and check the rep count, with no counter or app involved.
+- Rep detection is a pure function in `WorkoutCore` from a whole recording and a `RepDetectionSettings` value (filter cutoff, minimum rep duration, thresholds, with defaults) to the detected reps. It runs once, after Finish, so it may use zero-phase (forward and backward) filtering.
+- It runs on the Watch. The Watch sends the count and its `RepEvent`s as a small message; the recording file follows separately (ADR-022). The phone can run the same function on the file later.
+- The Watch's count fills the phone's reps box, which has the final say (ADR-015). If the phone is unreachable, the Watch keeps the set and syncs later.
+- One general detector. Settings per movement pattern are added only when a fixture fails with the defaults.
+- A live count during the set may come later as a separate, display-only estimate. It never decides the saved count.
+
+**Alternatives:**
+- Live detection on the Watch, sending `RepEvent`s during the set (the earlier version of this decision): a count while lifting, but backward-looking filters only, harder to tune and test, and two code paths for the final count.
+- Detection on the phone from the transferred file: one place to run and update it, but the count waits for the file transfer, and offline sets arrive with no count.
+
+**Consequences:**
+- The count reaches the phone about a second after Finish without waiting for the file, and offline Watch sets have a count.
+- All of a set's `RepEvent`s arrive at Finish (ADR-010).
+- Per-rep metrics can be derived from a recording whenever they are needed, so the direction is that metrics are never stored in `workouts.json`. Deleting a recording then loses its metrics, so the deletion policy for recordings of logged sets is decided together with this in stage 2.
+- Detection code runs on both platforms (ADR-005).
+
+### ADR-013: Fixture tests, Python prototype and replay counter
+
+**Status:** Proposed (V0.2)
+
+**Context:** The simulators provide no motion data, and testing at the gym is slow. The detector is easiest to explore with plots in Python, but ships in Swift.
+
+**Decision:**
+- Regression tests call the detection function directly on recorded samples and check the result, with no counter or app involved.
+- About 10 short labelled recordings, at most 2 MB in total, are committed as fixtures under `WorkoutCore/Tests/WorkoutCoreTests/Fixtures/`. The full dataset stays outside the repository.
+- The detector is prototyped in Python first, in `prototype/` (data paths ignored by git). It uses only steps that are short to write in Swift: Butterworth biquads run forwards and backwards, simple edge padding, thresholds and a minimum spacing between peaks. No library shortcuts with hidden behaviour.
+- Python writes each fixture's expected count and rep times. Swift tests check the count exactly and rep times within a tolerance, not the filtered signal sample by sample.
 - `ReplayRepCounter` is a thin wrapper that plays a recording through the same detection function and `RepCountingService`, for demos and work in the simulator.
+
+**Alternatives:**
+- Swift only: one implementation, but slow to explore and plot.
+- Comparing filtered signals sample by sample: catches small drift, but differences in edge padding fail tests without changing any count.
+- Git LFS for a larger fixture set: more coverage, but extra tooling for CI and every clone.
 
 **Consequences:**
 - Detection changes that break counting fail a test that runs with `swift test`, without a simulator.
-- Sensor and UI work can be done in the simulator.
-- The app can be demonstrated without a Watch.
+- Python and Swift drifting apart shows up as a wrong count or rep time on a fixture.
+- Sensor and UI work can be done in the simulator, and the app can be demonstrated without a Watch.
 
 ### ADR-014: Signal processing for counting, ML for quality
 
@@ -150,16 +168,48 @@ These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 to ADR-020 
 **Context:** Raw recordings become test fixtures and ML data, so changing their format later means converting all of them. The Watch writes about 100 samples a second and transfers each file after the set.
 
 **Decision:**
-- One file per recording, one recording per set. The file starts with the header's length as an unsigned 32-bit little-endian integer, then the JSON header, then the samples.
-- The header holds the format version, the ID of the set the recording belongs to, the nominal sample rate, and the axis order and units.
-- Each sample is a row of little-endian Float32 values: a timestamp in seconds since the recording started, then one value per axis. CoreMotion samples are slightly irregular and sometimes dropped, so real timing is kept per sample rather than derived from the sample rate. Float32 timestamps stay precise to under a millisecond for recordings up to an hour.
-- Values are converted to SI units when written (ADR-006): CoreMotion's acceleration in g is multiplied by 9.80665 to give m/s²; rotation rates are already in rad/s.
-- A CSV export is added for prototyping in Python.
+- One file per recording, one recording per set, written once and never edited. The file starts with the header's length as an unsigned 32-bit little-endian integer, then the UTF-8 JSON header, then the samples. Labels are kept separately (ADR-022).
+- The header holds facts known when recording: the format version, the recording ID (also the file name), the optional ID of the set it belongs to (none in recording mode), the exercise ID, the start date as an ISO 8601 UTC string, the nominal sample rate (100 Hz), the axis names and units, the wrist (`left` or `right`) and crown side (`left` or `right`), the Watch model identifier from `hw.machine`, and the app version.
+- Each sample is a row of little-endian Float32 values: the timestamp in seconds since the recording started, always first and not listed in the header's axes, then 9 axes in header order: user acceleration x, y, z and gravity x, y, z in m/s², and rotation rate x, y, z in rad/s. CoreMotion samples are slightly irregular and sometimes dropped, so real timing is kept per sample rather than derived from the sample rate. Float32 timestamps stay precise to under a millisecond for recordings up to an hour.
+- Values are converted to SI units when written (ADR-006): CoreMotion's user acceleration and gravity, both in g, are multiplied by 9.80665 to give m/s²; rotation rates are already in rad/s.
+- Gravity is recorded because vertical acceleration and wrist orientation need it, and it can't be rebuilt from the other axes. Wrist and crown side flip the axes' signs, and can't be recovered later either.
+- The start date is a string because Swift's default date encoding, seconds since 2001, would be misread by other tools.
+- No CSV export: a Python reader in `prototype/` reads the binary files directly.
 
 **Alternatives:**
 - CSV everywhere: readable and easy in Python, but about 3–4× larger and slower to write on the Watch.
 - Header in a separate file: easier to read by eye, but two files per set to transfer and keep together.
 - Sample rate only, no timestamps: smaller, but loses real timing that can't be recovered later.
+- 6 axes without gravity: a third smaller, but loses orientation for good.
+- Attitude quaternion as well: more orientation detail, but gravity already gives the tilt and the quaternion's heading drifts.
 - Int16 samples: half the size, but each axis needs a scale factor and loses precision. Can be added later as a new format version if size becomes a problem.
 
-**Consequences:** Readers check the format version, like the workouts file (ADR-008). Reading and writing recordings is pure code in `WorkoutCore`, tested with `swift test`.
+**Consequences:** About 4 KB a second, so a 40-second set is about 160 KB. Readers check the format version, like the workouts file (ADR-008). Reading and writing recordings is pure code in `WorkoutCore`, tested with `swift test`, and the Python reader checks the format independently.
+
+### ADR-022: Recording transfer and storage
+
+**Status:** Proposed (V0.2)
+
+**Context:** Recordings are the test fixtures and the ML dataset, and a lost one can't be recorded again. `transferFile` is queued, the phone app may not be running, and the system deletes a received file as soon as the receive callback returns. In stage 1 the Watch app only records and labels sets; it doesn't log them.
+
+**Decision:**
+- One `HKWorkoutSession` runs for the whole gym visit, so the app stays in front and motion keeps flowing with the wrist down. Nothing is saved to Health. CoreMotion updates start and stop with each set.
+- The exercise is picked from the built-in catalogue before Start. After Finish, the true rep count is entered with the crown, before the detected count is shown so it can't anchor the entry, with an optional "messy set" flag for anything outside a normal set (a bumped machine, a seat adjusted mid-set, Finish pressed late). Skip leaves the count empty.
+- A recording stops itself after 10 minutes and is marked messy.
+- Labels (format version, recording ID, true reps or none, messy) are kept in a local file next to the recording on the Watch and sent in the metadata of the recording's `transferFile`, never as a second transfer. A recording that was never labelled is sent with no true reps. The phone saves them as `<id>.labels.json` next to `<id>.bin`.
+- The phone moves the received file out of the inbox synchronously inside `session(_:didReceive:)`, which runs off the main thread, with no hop to the main actor first. Only the confirmation and UI updates go to the main actor.
+- A recording counts as saved when both `<id>.bin` and `<id>.labels.json` exist. An existing `.bin` is never overwritten; a resend writes only a missing labels file.
+- Once a recording is saved, the phone confirms with `transferUserInfo`, whose queued delivery survives the Watch being out of reach. If the move or save fails, the error is logged and nothing is confirmed.
+- The Watch deletes a recording and its labels file only when the confirmation arrives. On launch it resends every unconfirmed recording that isn't still in `outstandingFileTransfers`.
+- Both messages carry a `type` (`recording` or `recordingSaved`) and a `version`, separate from the file format versions. An unrecognised message is logged and ignored, and ignored means never confirmed: the phone doesn't confirm an unknown recording message, so the Watch keeps the file and resends it after the phone app updates, and the Watch keeps the file if a `recordingSaved` is unknown.
+- Both devices keep recordings in Application Support, never Documents. The phone keeps them until deleted by hand from a plain recordings list (Share, Delete, and Delete All with a warning that deletion is permanent), and includes them in device backups.
+
+**Alternatives:**
+- Delete on the Watch when the transfer finishes: simpler, but a file the phone failed to save is lost.
+- `sendMessage` for the confirmation: immediate, but both apps must be reachable at that moment.
+- Labels as a second transferred file: two files to transfer and keep together, the problem ADR-017 avoids.
+- Labels entered on the Mac afterwards: no Watch UI, but counts are remembered hours later instead of seconds.
+- Recordings excluded from backup: smaller backups, but a lost phone loses the dataset.
+- A workout session per set: simpler state, but a start-up delay before every set and the app leaves the screen between sets.
+
+**Consequences:** Recordings use the same confirm-then-delete rule as offline sets (ADR-015), so resending is always safe. The phone's receive code is a synchronous function tested with temporary files. The Watch keeps unconfirmed recordings with no size cap for now. Recordings of logged sets, and when they are deleted, are decided in stage 2.
