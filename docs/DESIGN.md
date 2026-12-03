@@ -1,10 +1,10 @@
 # Epoch Lifts: Design and Decisions
 
-How Epoch Lifts is built and why. Each decision is recorded as an Architecture Decision Record (ADR) with its context, decision, alternatives and consequences. An ADR's status is Proposed (in [ROADMAP.md](ROADMAP.md)), Accepted (not built yet) or Implemented.
+How Epoch Lifts is built and why. Each decision is recorded as an Architecture Decision Record (ADR) with its context, decision, alternatives and consequences. An ADR's status is Proposed, Accepted (not built yet) or Implemented, with the version it belongs to while it isn't built. Numbers are permanent; the next free one is ADR-023. Versions and planned features are in [ROADMAP.md](ROADMAP.md).
 
 | ADR | Decision | Status |
 |---|---|---|
-| [001](#adr-001-apple-watch-as-the-motion-sensor) | The Apple Watch is the motion sensor | Accepted (not built yet) |
+| [001](#adr-001-apple-watch-as-the-motion-sensor) | The Apple Watch is the motion sensor | Accepted (not built yet, V0.2) |
 | [002](#adr-002-mvvm) | MVVM where a screen has state and logic | Implemented |
 | [003](#adr-003-observable-swift-6-and-asyncstream) | `@Observable`, Swift 6 strict concurrency and `AsyncStream` from the start | Implemented |
 | [004](#adr-004-iphone-only-ios-17-minimum) | iPhone only, iOS 17 minimum | Implemented |
@@ -15,12 +15,17 @@ How Epoch Lifts is built and why. Each decision is recorded as an Architecture D
 | [009](#adr-009-one-protocol-for-all-rep-sources) | Every rep source implements `RepCountingService` | Implemented |
 | [010](#adr-010-rep-events-carry-metrics) | Rep events carry optional per-rep metrics | Implemented |
 | [011](#adr-011-workout-viewmodel-and-set-input) | Set flow in `WorkoutViewModel`; parsing and history rules in `WorkoutCore` | Implemented |
+| [012](#adr-012-rep-detection-on-the-watch-after-the-set) | Rep detection runs once on the Watch, after the set, over the whole recording | Proposed (V0.2) |
+| [013](#adr-013-fixture-tests-python-prototype-and-replay-counter) | The detector is prototyped in Python and checked in Swift against recorded fixtures | Proposed (V0.2) |
+| [014](#adr-014-signal-processing-for-counting-ml-for-quality) | Signal processing counts reps; small personal ML models judge rep quality | Proposed (V0.3) |
+| [015](#adr-015-the-phone-owns-workout-history) | The phone owns workout history; the Watch keeps only undelivered sets | Proposed (V0.2) |
+| [016](#adr-016-rep-counter-chosen-per-set) | The composition root picks the rep counter for each set | Proposed (V0.2) |
+| [017](#adr-017-binary-recording-files-with-a-json-header) | Recordings are binary Float32 files with a JSON header | Proposed (V0.2) |
 | [018](#adr-018-rest-timer-and-rest-alerts) | The rest timer is a value type; alerts go through a protocol | Implemented |
 | [019](#adr-019-custom-exercises) | Custom exercises get permanent `custom-` IDs and their own file | Implemented |
 | [020](#adr-020-workout-templates) | Templates get their own file and never share IDs with workouts | Implemented |
 | [021](#adr-021-exercise-stats-are-derived-never-stored) | Exercise stats are derived from saved sets, never stored | Implemented |
-
-ADR-012 to 017 and ADR-022 are proposed in [ROADMAP.md](ROADMAP.md).
+| [022](#adr-022-recording-transfer-and-storage) | The Watch keeps each recording until the phone confirms it is saved | Proposed (V0.2) |
 
 ## 1. Goals and constraints
 
@@ -59,8 +64,6 @@ Dependencies point one way. Models do not know about services, services do not k
 Dependencies are passed in through `init`. Real implementations are created in one place, the composition root in `EpochLiftsApp.swift`; tests and previews pass fakes instead. There are no singletons and no dependency injection framework, so every dependency is visible in a type's initializer.
 
 ## 3. Decision records
-
-### Foundations
 
 #### ADR-001: Apple Watch as the motion sensor
 
@@ -134,8 +137,6 @@ Dependencies are passed in through `init`. Real implementations are created in o
 **Decision:** A local Swift package, created during project setup.
 
 **Consequences:** Detection is implemented and tested once. Creating the package now is cheap; moving code into one later is not.
-
-### V0.1
 
 #### ADR-006: Stable exercise IDs and units
 
@@ -242,7 +243,7 @@ protocol RepCountingService: AnyObject {
 - Reps are entered or corrected only after the set, in a number box, so the user never touches the phone mid-set. `correctCount(to:)` takes the typed number rather than a +/- difference, so a late sensor event can't shift the saved count away from what the user typed. Corrections are meant for after `stopCounting()`.
 - `ManualRepCounter` is the no-sensor source: used without a Watch, for exercises the wrist can't count, or when the Watch disconnects.
 
-**Consequences:** Adding a source means writing one class and adding it to the counter choice in the composition root (ADR-016, proposed in [ROADMAP.md](ROADMAP.md)).
+**Consequences:** Adding a source means writing one class and adding it to the counter choice in the composition root (ADR-016, proposed).
 
 #### ADR-010: Rep events carry metrics
 
@@ -434,8 +435,6 @@ Exercise catalogue:
 - Int16 samples: half the size, but each axis needs a scale factor and loses precision. Can be added later as a new format version if size becomes a problem.
 
 **Consequences:** About 4 KB a second, so a 40-second set is about 160 KB. Readers check the format version, like the workouts file (ADR-008). Reading and writing recordings is pure code in `WorkoutCore`, tested with `swift test`, and the Python reader checks the format independently.
-
-### After V0.1
 
 #### ADR-018: Rest timer and rest alerts
 

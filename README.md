@@ -30,7 +30,7 @@ Later:
 
 The UI is deliberately unstyled (standard `Form`, `List` and `Button`) until every functional feature planned for v1 is built.
 
-Versions, planned features and proposed design decisions are in [docs/ROADMAP.md](docs/ROADMAP.md).
+Versions and planned features are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Design decisions
 

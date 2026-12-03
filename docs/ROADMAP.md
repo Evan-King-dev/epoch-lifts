@@ -1,12 +1,12 @@
 # Epoch Lifts: Roadmap
 
-What comes next, and the design decisions proposed for it. Decisions already in effect are in [DESIGN.md](DESIGN.md). A proposed decision moves there, as Accepted, in the pull request that starts building it.
+Versions and planned features. Every design decision, proposed or built, is an ADR in [DESIGN.md](DESIGN.md); when building starts, only its status changes.
 
 ## Versions
 
 | Version | Scope |
 |---|---|
-| V0.1 | Manual tracking: pick exercises, log sets/reps/weight, history. Rebuilt from an earlier prototype, with tests and an MVVM architecture (ADR-002). |
+| V0.1 | Manual tracking: pick exercises, log sets/reps/weight, history. Rebuilt from an earlier prototype, with tests and an MVVM architecture ([ADR-002](DESIGN.md#adr-002-mvvm)). |
 | V0.2 | Apple Watch motion sensing: auto rep counting, basic range-of-motion (ROM) validation, raw motion recording, replay. |
 | V0.2.x | Optional iPhone motion counter (CoreMotion), reusing the Watch detection code. |
 | V0.3 | Per-rep feedback and personal ML rep-quality models trained on the developer's own recorded Watch data. |
@@ -15,12 +15,12 @@ What comes next, and the design decisions proposed for it. Decisions already in 
 
 ### V0.2: Apple Watch
 
-- watchOS app `EpochLiftsWatch`: start and stop sets; the count appears after each set (ADR-012). A live count during the set is a later, display-only option.
+- watchOS app `EpochLiftsWatch`: start and stop sets; the count appears after each set ([ADR-012](DESIGN.md#adr-012-rep-detection-on-the-watch-after-the-set)). A live count during the set is a later, display-only option.
 - `HKWorkoutSession` keeps the app and sensors running when the wrist is lowered.
-- Raw motion recording on the Watch, labelled at the gym and transferred to the phone after each set (ADR-022).
-- Rep detection in `WorkoutCore`, with regression tests on recorded and synthetic data.
-- `ReplayRepCounter` for simulator work and demos without a Watch.
-- The Watch's count fills the phone's reps box after each set (ADR-012, ADR-015), and range-of-motion validation.
+- Raw motion recording on the Watch, labelled at the gym and transferred to the phone after each set ([ADR-017](DESIGN.md#adr-017-binary-recording-files-with-a-json-header), [ADR-022](DESIGN.md#adr-022-recording-transfer-and-storage)).
+- Rep detection in `WorkoutCore`, with regression tests on recorded and synthetic data ([ADR-012](DESIGN.md#adr-012-rep-detection-on-the-watch-after-the-set), [ADR-013](DESIGN.md#adr-013-fixture-tests-python-prototype-and-replay-counter)).
+- `ReplayRepCounter` for simulator work and demos without a Watch ([ADR-013](DESIGN.md#adr-013-fixture-tests-python-prototype-and-replay-counter)).
+- The Watch's count fills the phone's reps box after each set ([ADR-012](DESIGN.md#adr-012-rep-detection-on-the-watch-after-the-set), [ADR-015](DESIGN.md#adr-015-the-phone-owns-workout-history), [ADR-016](DESIGN.md#adr-016-rep-counter-chosen-per-set)), and range-of-motion validation.
 - Optional: a live raw motion graph.
 - The Watch starts with Start/Finish buttons; automatic set start and end is a later option, and button-marked sets become its training data.
 - Apple Health export.
@@ -34,11 +34,7 @@ Later: exercise search and filter, notes, plate calculator, exercise history cha
 
 ### V0.3: Feedback and ML
 
-- Per rep: partial reps compared with usual ROM, tempo ("slow the lowering"), bounce and pause detection, consistency score.
+- Per rep ([ADR-014](DESIGN.md#adr-014-signal-processing-for-counting-ml-for-quality)): partial reps compared with usual ROM, tempo ("slow the lowering"), bounce and pause detection, consistency score.
 - Per set: velocity loss as a fatigue and reps-in-reserve estimate (velocity-based training).
 - Over time: trends.
 - Optional: automatic exercise detection.
-
-## Proposed decisions
-
-These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 to ADR-021 are recorded there. The next free number is ADR-023.
