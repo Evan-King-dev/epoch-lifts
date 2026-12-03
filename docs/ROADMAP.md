@@ -1,15 +1,15 @@
 # Epoch Lifts: Roadmap
 
-What comes next, and the design decisions proposed for it. Decisions already in effect are in [DESIGN.md](DESIGN.md). A proposed decision moves there once it is accepted, when its version starts.
+What comes next, and the design decisions proposed for it. Decisions already in effect are in [DESIGN.md](DESIGN.md). A proposed decision moves there, as Accepted, in the pull request that starts building it.
 
 ## Versions
 
 | Version | Scope |
 |---|---|
-| **V0.1** | Manual tracking: pick exercises, log sets/reps/weight, history. Rebuilt from scratch with tests and clean architecture. |
-| **V0.2** | **Apple Watch** motion sensing: auto rep counting, basic range-of-motion (ROM) validation, raw motion recording, replay. |
+| V0.1 | Manual tracking: pick exercises, log sets/reps/weight, history. Rebuilt from an earlier prototype, with tests and an MVVM architecture (ADR-002). |
+| V0.2 | Apple Watch motion sensing: auto rep counting, basic range-of-motion (ROM) validation, raw motion recording, replay. |
 | V0.2.x | Optional iPhone motion counter (CoreMotion), reusing the Watch detection code. |
-| **V0.3** | Per-rep feedback and personal ML rep-quality models trained on my own recorded Watch data. |
+| V0.3 | Per-rep feedback and personal ML rep-quality models trained on the developer's own recorded Watch data. |
 
 ## Planned features
 
@@ -20,11 +20,11 @@ What comes next, and the design decisions proposed for it. Decisions already in 
 - Raw motion recording on the Watch, labelled at the gym and transferred to the phone after each set (ADR-022).
 - Rep detection in `WorkoutCore`, with regression tests on recorded and synthetic data.
 - `ReplayRepCounter` for simulator work and demos without a Watch.
-- Live rep counts on the iPhone and range-of-motion validation.
+- The Watch's count fills the phone's reps box after each set (ADR-012, ADR-015), and range-of-motion validation.
 - Optional: a live raw motion graph.
 - The Watch starts with Start/Finish buttons; automatic set start and end is a later option, and button-marked sets become its training data.
 - Apple Health export.
-- Rest timer on the Watch: avoid a double alert (the mirrored phone notification plus a Watch haptic), and decide whether `beginSet` from the Watch stops the rest, since Watch Start is pressed before lifting.
+- Rest timer on the Watch. Open: avoiding a double alert, and whether Watch Start ends the rest.
 
 ### After V0.2
 
@@ -38,8 +38,6 @@ Later: exercise search and filter, notes, plate calculator, exercise history cha
 - Per set: velocity loss as a fatigue and reps-in-reserve estimate (velocity-based training).
 - Over time: trends.
 - Optional: automatic exercise detection.
-- Not possible with one wrist sensor: full-body form such as knee cave or back rounding.
-- An optional reps-in-reserve (RIR) field on `LoggedSet` would collect labels for the velocity-loss model; consider adding it early.
 
 ## Proposed decisions
 
@@ -95,13 +93,13 @@ These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 to ADR-021 
 
 **Status:** Proposed (V0.3)
 
-**Context:** Collecting labeled motion data is the most expensive part of any ML work.
+**Context:** Collecting labelled motion data is the most expensive part of the ML work here.
 
 **Decision:**
 - Rep counting uses signal processing: smoothing, peak and valley detection, and a minimum rep duration.
 - ML is used for rep quality. Each detected rep is one training sample with about 10–20 engineered features (range of motion, concentric and eccentric timing, velocity, smoothness), classified with small classical models.
 - Models are personal: trained on one lifter's own recordings (the developer's), so they learn what that lifter's good and faulty reps look like. Training on several lifters may come later.
-- Faults (half reps, fast lowering, bouncing) are recorded on purpose and labeled one set at a time.
+- Faults (half reps, fast lowering, bouncing) are recorded on purpose and labelled one set at a time.
 - Dynamic time warping against a lifter's own good reps gives feedback without any training.
 
 **Risks:**
@@ -123,16 +121,28 @@ These continue the numbering of ADR-001 to 011 in DESIGN.md; ADR-018 to ADR-021 
 **Context:** The Watch counts reps (ADR-012), but the phone keeps the history and runs the set flow (ADR-011). Without rules for who stores and drives what, a set could be lost, saved twice, edited on both devices, or skip the normal set flow.
 
 **Decision:**
+
+Ownership and online sets:
+
 - The phone owns the workout history. The Watch stores only sets it hasn't delivered yet.
 - When the phone is reachable, every set runs through the phone's ViewModel, Watch sets included. The phone tells the Watch which exercise is current; Start and Finish pressed on the Watch are forwarded to `beginSet` and `finishSet`. The count is checked in the phone's reps box and saved by `completeSet`, like any other set.
+- Only one device drives a given set.
+
+Offline sets:
+
 - When the phone is unreachable, the Watch runs the set itself and keeps the finished set, with its UUID, until the phone confirms it. The phone confirms a set only after it has been saved successfully: never while saving is off after a failed load, and not after a failed save. Unconfirmed sets stay on the Watch and are sent again. Offline sets are added to history as they arrive, without the correction step, and can be deleted afterwards like any set. They are added through a separate path that never changes the phone's set in progress (`setPhase`, `setDraft`).
 - An offline set carries its UUID, the workout ID, the `LoggedExercise` ID, reps and `completedAt`. If the exercise was added on the Watch, the Watch creates the `LoggedExercise` ID when the exercise is added and also sends its `ExerciseType`; the phone adds that exercise to the workout only if its ID isn't there yet. The phone fills in the weight with ADR-011's pre-fill rule, where "this workout" is the set's own workout, not the active one; otherwise 0. Sets that arrive together are added in `completedAt` order, so each one sees the sets before it.
 - Offline sets pass the same validation as `completeSet`: reps 1 or more, weight 0 or more.
+- If the Watch disconnects mid-set: `beginSet` creates the set's UUID and sends it to the Watch. If the Watch finishes that set offline, it keeps that UUID. When the phone receives a set whose UUID matches its own set in progress, it cancels its copy and adds the Watch's. This means `LoggedSet` IDs are created in `beginSet`, not `completeSet`.
+
+Dropped and duplicate sets:
+
 - An offline set that fails validation, or whose workout no longer exists on the phone, is dropped and logged, and its ID is still recorded so resends are ignored. The Watch can't start a workout while the phone is unreachable. A missing workout means it was deleted on the phone, by the user or by the forgotten-workout rule.
 - The phone keeps the IDs of every offline set it has received, and ignores any incoming set whose UUID is already in history or in that list. Resending is always safe and a deleted set never comes back.
 - A set that is ignored as a duplicate or dropped is still confirmed, once the history and received IDs are saved, so the Watch stops resending it.
-- If the Watch disconnects mid-set: `beginSet` creates the set's UUID and sends it to the Watch. If the Watch finishes that set offline, it keeps that UUID. When the phone receives a set whose UUID matches its own set in progress, it cancels its copy and adds the Watch's. This means `LoggedSet` IDs are created in `beginSet`, not `completeSet`.
-- Only one device drives a given set.
+
+Exercise catalogue:
+
 - The phone owns the exercise catalogue, custom exercises included. The Watch gets a read-only list and can't create, rename or archive exercises.
 - While the saved custom exercises can't be read, the phone sends no catalogue update and the Watch keeps its last list.
 - The phone doesn't check an offline set's exercise against the catalogue: archived, renamed or unknown, it is added to the workout as sent.
