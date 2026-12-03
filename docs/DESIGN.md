@@ -1,6 +1,26 @@
 # Epoch Lifts: Design and Decisions
 
-How Epoch Lifts is built and why. Each decision is recorded as an Architecture Decision Record (ADR) with its context, decision, alternatives and consequences. Each ADR's status says whether it is accepted and built yet. ADRs were renumbered on 2026-11-22 into the order decisions were made; earlier commits use the old numbers.
+How Epoch Lifts is built and why. Each decision is recorded as an Architecture Decision Record (ADR) with its context, decision, alternatives and consequences. An ADR's status is Proposed (in [ROADMAP.md](ROADMAP.md)), Accepted (not built yet) or Implemented.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [001](#adr-001-apple-watch-as-the-motion-sensor) | The Apple Watch is the motion sensor | Accepted (not built yet) |
+| [002](#adr-002-mvvm) | MVVM where a screen has state and logic | Implemented |
+| [003](#adr-003-observable-swift-6-and-asyncstream) | `@Observable`, Swift 6 strict concurrency and `AsyncStream` from the start | Implemented |
+| [004](#adr-004-iphone-only-ios-17-minimum) | iPhone only, iOS 17 minimum | Implemented |
+| [005](#adr-005-shared-swift-package-workoutcore) | Code shared with the Watch lives in the local package `WorkoutCore` | Implemented |
+| [006](#adr-006-stable-exercise-ids-and-units) | Fixed string IDs for built-in exercises; weights stored in pounds as entered | Implemented |
+| [007](#adr-007-workout-data-model) | Codable structs; each logged exercise keeps a copy of its exercise | Implemented |
+| [008](#adr-008-workout-storage-protocol-with-a-json-file) | Versioned JSON files behind a storage protocol; a bad file is never overwritten | Implemented |
+| [009](#adr-009-one-protocol-for-all-rep-sources) | Every rep source implements `RepCountingService` | Implemented |
+| [010](#adr-010-rep-events-carry-metrics) | Rep events carry optional per-rep metrics | Implemented |
+| [011](#adr-011-workout-viewmodel-and-set-input) | Set flow in `WorkoutViewModel`; parsing and history rules in `WorkoutCore` | Implemented |
+| [018](#adr-018-rest-timer-and-rest-alerts) | The rest timer is a value type; alerts go through a protocol | Implemented |
+| [019](#adr-019-custom-exercises) | Custom exercises get permanent `custom-` IDs and their own file | Implemented |
+| [020](#adr-020-workout-templates) | Templates get their own file and never share IDs with workouts | Implemented |
+| [021](#adr-021-exercise-stats-are-derived-never-stored) | Exercise stats are derived from saved sets, never stored | Implemented |
+
+ADR-012 to 017 and ADR-022 are proposed in [ROADMAP.md](ROADMAP.md).
 
 ## 1. Goals and constraints
 
@@ -28,7 +48,7 @@ Views → ViewModels → Services / Persistence → Models
 
 | Layer | Responsibility |
 |---|---|
-| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018), the custom exercise rules (`ExerciseCatalogue`, ADR-019) and the template rules and form draft (`TemplateList`, `TemplateDraft`, ADR-020) and exercise stats (`ExerciseHistory`, ADR-021) |
+| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`) and the pure rules on them: workout history (`WorkoutHistory`, ADR-011), rest countdown (`RestTimer`, ADR-018), custom exercises (`ExerciseCatalogue`, ADR-019), templates (`TemplateList`, `TemplateDraft`, ADR-020), exercise stats (`ExerciseHistory`, ADR-021) |
 | Services | Rep counting, rest alerts |
 | Persistence | Saving and loading workouts, custom exercises and templates behind protocols |
 | ViewModels | Screen state, input validation, service calls; input parsing and checking are in `SetInput` and `SetDraft`, history rules in `WorkoutHistory` (ADR-011) |
@@ -44,7 +64,7 @@ Dependencies are passed in through `init`. Real implementations are created in o
 
 #### ADR-001: Apple Watch as the motion sensor
 
-**Status:** Accepted (built in V0.2)
+**Status:** Accepted (not built yet, V0.2)
 
 **Context:** Options for the motion source:
 
@@ -61,7 +81,7 @@ Dependencies are passed in through `init`. Real implementations are created in o
 **Consequences:**
 - Requires a watchOS target, `HKWorkoutSession` (keeps sensors running when the wrist is lowered) and WatchConnectivity.
 - Measures the wrist, not the bar. Works for lifts held in the hands, less well for leg machines. Velocity is less precise than with a bar sensor.
-- Several existing apps already count reps from Watch motion.
+- Existing apps already count reps from Watch motion, so the approach is known to work.
 
 #### ADR-002: MVVM
 
@@ -159,7 +179,7 @@ Workout                              one gym visit
 - "Logged…" types are what you actually did; `ExerciseType` is the catalogue entry. `RepCountSource` says where a set's rep count came from. Per-rep data (`RepMetrics`, ADR-010) is a separate, later field on `LoggedSet`, not a replacement for it.
 - Models are structs (or enums for fixed value sets), so copies never share state.
 - A `LoggedExercise` stores a copy of its `ExerciseType`, so history keeps the name even if the catalogue changes, and views need no lookup.
-- `LoggedExercise.restDuration` is the planned rest in seconds, not the rest taken. It is copied unchanged from the template entry when a workout starts (ADR-020), and clamped when used, never when stored. Nil means the global duration (ADR-018): exercises added by hand, template entries with no rest of their own, and workouts saved before the field existed. Logging, editing or deleting sets, adjusting a running rest and changing the global duration never change it.
+- `LoggedExercise.restDuration` is the planned rest in seconds, not the rest taken. It is copied unchanged from the template entry when a workout starts (ADR-020), and clamped when used, never when stored. Nil means the global duration (ADR-018): exercises added by hand, template entries with no rest of their own, and workouts saved before the field existed.
 - `weightLb` of 0 means bodyweight.
 - `Workout.endedAt` is nil while the workout is in progress. `isActive` and `totalSets` are computed. `duration(now:)` takes the current time as a parameter so it can be tested.
 - Workouts, logged exercises and sets use UUIDs generated once at creation. Only catalogue exercises need stable IDs (ADR-006).
@@ -251,12 +271,12 @@ struct RepEvent: Sendable {
 - `WorkoutViewModel` lives in the app target: it is iPhone screen state, and the Watch will have its own. Pure logic it uses, `SetInput` (parsing the weight and reps boxes), `SetDraft` (one form's boxes and error message, shared by logging and editing a set) and `WorkoutHistory` (the rules for changing the list of workouts), lives in `WorkoutCore` so it is tested with `swift test`.
 - Set flow: `beginSet` → `finishSet` → `completeSet` or `cancelSet`. `completeSet` passes the typed reps to `correctCount(to:)` and saves the counter's `count` (ADR-009), so there is no separate correction step.
 - Manual counters skip the lifting phase: there is nothing to count during the set, so `beginSet` goes straight to the weight and reps boxes. The ViewModel decides this from the counter's `sourceType`, never its concrete type.
-- Validation: weight is 0 or more (0 = bodyweight); reps are a whole number of 1 or more.
-- Pre-fill from the latest set of the same `ExerciseType.id` in this workout, otherwise the latest by `completedAt` in any other workout, however old: weight always, reps only when the counter reads 0, so a sensor count is never replaced. A workout may contain the same exercise more than once (the picker doesn't filter), so every copy counts. This workout comes first, so a clock set back can't make an older workout's set win. If history can't be read, the boxes start empty.
+- Validation: weight is 0 or more; reps are a whole number of 1 or more.
+- Pre-fill from the latest set of the same `ExerciseType.id` in this workout, otherwise the latest by `completedAt` in any other workout, however old: weight always, reps only when the counter reads 0, so a sensor count is never replaced. This workout comes first, so a clock set back can't make an older workout's set win. If history can't be read, the boxes start empty.
 - Editing a saved set changes its weight and reps directly, without the counter or changing `repSource`; the counter's correction (ADR-009) is only for the set in progress.
 - After a failed load, saving is off for the session (ADR-008).
 - An ended workout with no sets is deleted, so history never holds an empty entry.
-- Forgotten workouts: on load and whenever the app returns to the foreground, an active workout whose last activity (its latest set, or its start if it has no sets) is more than 4 hours old is ended at that time. Adding an exercise does not count as activity, nor does editing a set. Four hours is longer than any real rest between sets but short enough to end a forgotten workout before the next day's, and ending at the last activity keeps the duration real.
+- Forgotten workouts: on load and whenever the app returns to the foreground, an active workout whose last activity (its latest set, or its start if it has no sets) is more than 4 hours old is ended at that time. Four hours is longer than any real rest between sets but short enough to end a forgotten workout before the next day's, and ending at the last activity keeps the duration real.
 
 **Alternatives:** ViewModel in `WorkoutCore` (faster tests, but iPhone state in the shared package and `public` everywhere); no pre-fill (simpler, but most sets repeat the last one); pre-fill from this workout only (the first set of every exercise starts empty); asking on launch whether to end an old workout (an extra prompt for a case with one sensible answer); Start and Finish for every source (one flow, but two extra taps per manual set for nothing).
 
@@ -275,7 +295,7 @@ struct RepEvent: Sendable {
 - The alert goes through a `RestAlert` protocol in `WorkoutCore`. `NotificationRestAlert` (a local notification with sound, also shown while the app is open) is wired in the composition root; tests use a recording fake. The Watch adds its own implementation.
 - Notification permission is asked the first time a rest is scheduled. If it is denied, the countdown is shown in the app only.
 - A rest lasts as long as the exercise's own `restDuration` (ADR-007), clamped to the allowed range, otherwise the global duration, which is kept in `UserDefaults`, not in the workouts file. Both are read when the set is saved. One function on `LoggedExercise` in `WorkoutCore` decides, for the timer and the workout screen alike.
-- An exercise's rest is set in a template (ADR-020), never mid-workout. Adjusting a running rest changes neither the exercise's value nor the global one. The workout screen shows which duration applies to each exercise.
+- An exercise's rest is set in a template (ADR-020), never mid-workout. Adjusting a running rest changes neither the exercise's value nor the global one.
 - Rest state is never saved: if the app is closed mid-rest, the scheduled notification still fires.
 
 **Alternatives:** timer logic in the ViewModel only (simpler today, but the Watch would rewrite and retest it); the view scheduling notifications itself (no protocol, but untested logic in a view); a duration on `ExerciseType` (a model change for a choice that belongs to a workout plan).
@@ -313,13 +333,13 @@ struct RepEvent: Sendable {
 - Templates are saved in their own file, `templates.json`, behind `TemplateStorage`, under the ADR-008 rules.
 - The file fails independently, with its own saving-off state: if templates can't be read, everything else still works, and if the custom exercises can't be read, templates work from their copies. Changes are made on a copy and kept only if the save succeeds.
 - IDs are UUIDs created once and never shared between templates and workouts, in either direction: a reused `LoggedExercise` ID would let deleting an exercise remove saved sets from another workout. The models' initializers take no ID, so code outside `WorkoutCore` can't pass one in.
-- An entry's optional `restDuration` is in seconds and nil means the global duration (ADR-018). It is clamped when used, never on load. It is in the format from the first version, so per-exercise rest needed no new one. The edit screen changes it only when its control is used, so an out-of-range stored value survives other edits.
+- An entry's optional `restDuration` is in seconds and nil means the global duration (ADR-018). It is clamped when used, never on load. It is in the format from the first version, so per-exercise rest needed no new one. Saving an edit never clamps a stored value that wasn't changed.
 - Duplicate exercises are allowed. There are no target sets, reps or weights, and no dates. Templates can be permanently deleted, unlike custom exercises, because saved sets never refer to them.
 - `TemplateList`, a pure value type in `WorkoutCore`, holds the rules. Names follow the exercise name rules (ADR-019) but are unique among templates only, and are checked on create and rename only.
 - A template needs at least one exercise when created or changed. One loaded with none is kept and can still be started, so loading never rejects or alters saved data.
-- The current name of an exercise comes from one `ExerciseCatalogue` lookup, by ID only, archived exercises included. An ID that isn't in the catalogue keeps the copy's name. Renames never update template copies, and archived exercises stay in templates. The lookup is used to show a template, to start one, and by "Save as template" before storing.
+- The current name of an exercise comes from one `ExerciseCatalogue` lookup, by ID only, archived exercises included. An ID that isn't in the catalogue keeps the copy's name. Renames never update template copies, and archived exercises stay in templates.
 - `TemplateListViewModel` gets the lookup as a function from the composition root, so it doesn't depend on `ExerciseCatalogueViewModel`.
-- Starting is one `WorkoutHistory` operation and one save. It takes `PlannedExercise` values (an exercise already looked up, and its rest), never `TemplateExercise` values or IDs, so `WorkoutHistory` knows nothing about templates or the catalogue, and it makes every `LoggedExercise` itself. Order, duplicates and rests are kept. It does nothing if a workout is active, and opens no set. If the save fails, the workout carries on in memory with the error shown.
+- Starting is one `WorkoutHistory` operation and one save. It takes `PlannedExercise` values (an exercise already looked up, and its rest), never `TemplateExercise` values or IDs, so `WorkoutHistory` knows nothing about templates or the catalogue, and it makes every `LoggedExercise` itself. Order, duplicates and rests are kept. It does nothing if a workout is active. If the save fails, the workout carries on in memory with the error shown.
 - "Save as template" works on ended workouts only and keeps every exercise in order, including duplicates and those with no sets. Each stored rest is copied back unchanged, nil included.
 - `Workout` doesn't record which template it came from. An optional field can be added if a feature needs it.
 
@@ -343,14 +363,12 @@ struct RepEvent: Sendable {
 
 **Consequences:** Every edit, delete and future source of sets is reflected without extra code. Each screen rescans all workouts; fine at a lifter's data size, and a cache can be added later without a format change.
 
-ADR-012 to 017 and ADR-022 are proposed; see [ROADMAP.md](ROADMAP.md).
-
 ## 4. Testing
 
 - Tests use Swift Testing (`@Test`, `#expect`) rather than XCTest: less boilerplate, and parameterized tests are built in.
 - Layers are built bottom-up. Each step ends with passing tests and a commit.
 - ViewModels are tested with a fake rep counter and `InMemoryWorkoutStorage`.
-- Persistence is tested by saving and reloading data.
+- Persistence is tested by saving and reloading data, including corrupt files, a newer `formatVersion` and failed saves, which must leave the old file untouched.
 - From V0.2, rep detection is tested by running the detection function directly on recorded motion files.
 - CI (GitHub Actions) runs the package and app tests on pull requests and pushes to main.
 
@@ -382,3 +400,5 @@ V0.2 (Apple Watch), stage 1: get motion data off the Watch, then a simple rep de
 20. In recording mode, the Watch shows the detected count beside the entered one
 
 V0.2, later stages: replay counter, the Watch count in the phone's set flow (ADR-015, ADR-016), range-of-motion validation.
+
+ADRs were renumbered on 2026-11-22 into the order decisions were made; commits before then use the old numbers.
