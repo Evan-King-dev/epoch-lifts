@@ -20,12 +20,7 @@ GOLDEN_ROWS = [
     [0.02, -0.0, 9.80665, 0, 0.5, -9.80665, -0.5, -3.5, 0.0625, 1],
 ]
 
-
-def write_temporary(data):
-    file = tempfile.NamedTemporaryFile(suffix=".bin", delete=False)
-    file.write(data)
-    file.close()
-    return file.name
+LABELS_ID = '"recordingID":"0E9F3C2A-5B7D-4E61-8A2C-1D3F5B7A9C0E"'
 
 
 class GoldenFileTests(unittest.TestCase):
@@ -54,33 +49,83 @@ class GoldenFileTests(unittest.TestCase):
 
 
 class FailureTests(unittest.TestCase):
+    """Each test writes its files into a temporary folder that is deleted afterwards."""
+
     def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
         self.golden = GOLDEN.read_bytes()
+        (header_length,) = struct.unpack_from("<I", self.golden)
+        self.golden_header = self.golden[4 : 4 + header_length]
+        self.golden_samples = self.golden[4 + header_length :]
+
+    def write(self, data, name="file.bin"):
+        path = self.folder / name
+        path.write_bytes(data)
+        return path
+
+    def recording_with_header(self, header):
+        return self.write(struct.pack("<I", len(header)) + header + self.golden_samples)
+
+    def golden_header_with_version(self, version):
+        return self.golden_header.replace(b'"formatVersion":1', b'"formatVersion":' + version)
 
     def test_partial_sample(self):
         with self.assertRaises(RecordingFormatError):
-            read_recording(write_temporary(self.golden + b"\x00"))
+            read_recording(self.write(self.golden + b"\x00"))
 
     def test_header_length_past_end(self):
         with self.assertRaises(RecordingFormatError):
-            read_recording(write_temporary(struct.pack("<I", len(self.golden)) + self.golden[4:]))
+            read_recording(self.write(struct.pack("<I", len(self.golden)) + self.golden[4:]))
 
-    def test_version_below_one(self):
-        for version in (0, -1):
-            header = self.golden[4:4 + struct.unpack_from("<I", self.golden)[0]]
-            header = header.replace(b'"formatVersion":1', b'"formatVersion":%d' % version)
-            with self.assertRaises(RecordingFormatError):
-                read_recording(write_temporary(struct.pack("<I", len(header)) + header))
+    def test_header_length_above_int32_max(self):
+        for length in (0x80000000, 0xFFFFFFFF):
+            with self.subTest(length=length), self.assertRaises(RecordingFormatError):
+                read_recording(self.write(struct.pack("<I", length) + self.golden[4:]))
 
-    def test_labels_version_below_one(self):
-        labels = b'{"formatVersion":0,"isMessy":false,"recordingID":"0E9F3C2A-5B7D-4E61-8A2C-1D3F5B7A9C0E"}'
+    def test_rejected_versions(self):
+        for version in (b"0", b"-1", b"2", b'"1"', b"1.5", b"true", b"null", b"NaN", b"Infinity"):
+            with self.subTest(version=version), self.assertRaises(RecordingFormatError):
+                read_recording(self.recording_with_header(self.golden_header_with_version(version)))
+
+    def test_missing_version(self):
+        header = self.golden_header.replace(b'"formatVersion":1,', b"")
         with self.assertRaises(RecordingFormatError):
-            read_labels(write_temporary(labels))
+            read_recording(self.recording_with_header(header))
 
-    def test_newer_version(self):
-        header = b'{"formatVersion":2}'
+    def test_header_not_an_object(self):
         with self.assertRaises(RecordingFormatError):
-            read_recording(write_temporary(struct.pack("<I", len(header)) + header))
+            read_recording(self.recording_with_header(b"[1]"))
+
+    def test_header_not_utf8(self):
+        with self.assertRaises(RecordingFormatError):
+            read_recording(self.recording_with_header(b'{"formatVersion":1,"x":"\xff"}'))
+
+    def test_unknown_header_keys_are_ignored(self):
+        header = self.golden_header.replace(b'{"appBuild"', b'{"futureKey":[1],"appBuild"')
+        read_header, samples = read_recording(self.recording_with_header(header))
+        self.assertEqual(read_header["futureKey"], [1])
+        self.assertEqual(len(samples), 3)
+
+    def test_rejected_labels_versions(self):
+        for version in ("0", "-1", "2", '"1"', "1.5", "true", "NaN"):
+            labels = f'{{"formatVersion":{version},"isMessy":false,{LABELS_ID}}}'
+            with self.subTest(version=version), self.assertRaises(RecordingFormatError):
+                read_labels(self.write(labels.encode(), "file.labels.json"))
+
+    def test_labels_not_an_object(self):
+        with self.assertRaises(RecordingFormatError):
+            read_labels(self.write(b'"labels"', "file.labels.json"))
+
+    def test_labels_not_utf8(self):
+        with self.assertRaises(RecordingFormatError):
+            read_labels(self.write(b'{"formatVersion":1,"x":"\xff"}', "file.labels.json"))
+
+    def test_labels_read(self):
+        labels = f'{{"formatVersion":1,"isMessy":true,{LABELS_ID},"trueReps":8}}'
+        read = read_labels(self.write(labels.encode(), "file.labels.json"))
+        self.assertEqual((read["trueReps"], read["isMessy"]), (8, True))
 
 
 if __name__ == "__main__":

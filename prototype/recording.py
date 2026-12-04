@@ -3,8 +3,10 @@
 A recording file is the header's length as a little-endian uint32, the UTF-8 JSON header, then
 one row per sample of 10 little-endian float32 values: time, then the header's axes in order.
 
-The reader rejects anything the Swift reader rejects. The recording ID comes from the header,
-never the file name, which copying can change (for example "<ID> 2.bin").
+The reader rejects the same damaged layouts as the Swift reader: a bad header length, a format
+version below 1 or newer than this reader, unexpected axes, and partial rows. It doesn't re-check
+every header field; the Swift reader is the authority on those. The recording ID comes from the
+header, never the file name, which copying can change (for example "<ID> 2.bin").
 
 Usage: uv run python recording.py <file.bin> [<file.labels.json>]
 """
@@ -44,6 +46,25 @@ def read_recording(path):
     """Returns (header, samples): the header as a dict and the samples as a numpy structured
     array, so samples["gravityZ"] is one column. Raises RecordingFormatError or json.JSONDecodeError."""
     data = Path(path).read_bytes()
+    try:
+        return _parse_recording(data)
+    except (KeyError, TypeError, UnicodeDecodeError) as error:
+        raise RecordingFormatError(f"corrupt header: {error!r}") from error
+
+
+def read_labels(path):
+    """Returns the labels as a dict. A skipped count has no "trueReps" key (or null).
+    Raises RecordingFormatError or json.JSONDecodeError."""
+    data = Path(path).read_bytes()
+    try:
+        labels = _parse_json_object(data)
+        _check_version(labels["formatVersion"], LABELS_FORMAT_VERSION)
+        return labels
+    except (KeyError, TypeError, UnicodeDecodeError) as error:
+        raise RecordingFormatError(f"corrupt labels: {error!r}") from error
+
+
+def _parse_recording(data):
     if len(data) < 4:
         raise RecordingFormatError("corrupt header: file shorter than the length prefix")
 
@@ -51,12 +72,8 @@ def read_recording(path):
     if header_length == 0 or header_length > MAX_HEADER_LENGTH or header_length > len(data) - 4:
         raise RecordingFormatError(f"corrupt header: length {header_length}")
 
-    header = json.loads(data[4 : 4 + header_length].decode("utf-8"))
-    version = header["formatVersion"]
-    if version < 1:
-        raise RecordingFormatError(f"corrupt header: format version {version}")
-    if version > FORMAT_VERSION:
-        raise RecordingFormatError(f"newer format version {version}; this reader knows {FORMAT_VERSION}")
+    header = _parse_json_object(data[4 : 4 + header_length])
+    _check_version(header["formatVersion"], FORMAT_VERSION)
     if header["axes"] != AXES:
         raise RecordingFormatError("unexpected axes")
 
@@ -68,15 +85,25 @@ def read_recording(path):
     return header, samples
 
 
-def read_labels(path):
-    """Returns the labels as a dict. A skipped count has no "trueReps" key (or null)."""
-    labels = json.loads(Path(path).read_text(encoding="utf-8"))
-    version = labels["formatVersion"]
+def _parse_json_object(data):
+    """Parses UTF-8 JSON that must be an object. NaN and Infinity aren't JSON, so they're rejected."""
+    def reject_constant(name):
+        raise RecordingFormatError(f"not valid JSON: {name}")
+
+    value = json.loads(data.decode("utf-8"), parse_constant=reject_constant)
+    if not isinstance(value, dict):
+        raise RecordingFormatError("not a JSON object")
+    return value
+
+
+def _check_version(version, newest):
+    """Accepts a JSON integer from 1 to `newest`. bool is excluded: in Python, True is an int."""
+    if type(version) is not int:
+        raise RecordingFormatError(f"format version is not an integer: {version!r}")
     if version < 1:
-        raise RecordingFormatError(f"corrupt labels: format version {version}")
-    if version > LABELS_FORMAT_VERSION:
-        raise RecordingFormatError(f"newer labels format version {version}; this reader knows {LABELS_FORMAT_VERSION}")
-    return labels
+        raise RecordingFormatError(f"corrupt: format version {version}")
+    if version > newest:
+        raise RecordingFormatError(f"newer format version {version}; this reader knows {newest}")
 
 
 def same_id(a, b):
