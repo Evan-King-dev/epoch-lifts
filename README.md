@@ -40,12 +40,12 @@ Built:
 - Interface-based design and dependency injection. Rep counting, storage and rest alerts sit behind interfaces (`RepCountingService`, `WorkoutStorage`, `RestAlert`) that are passed in through initializers and wired in one composition root. Manual counting uses `RepCountingService` today, and the Watch and replay counters will plug into the same interface with no UI changes (ADR-009).
 - Schema versioning and data integrity. Each saved JSON file carries a `formatVersion`. A corrupt file, or one written by a newer version, is rejected and left untouched, and saving turns off for that file only, so a bad read never overwrites saved history. Writes are atomic. Each of the three files has `corruptFileThrowsAndIsLeftUnchanged`, `newerFormatVersionThrowsAndIsLeftUnchanged` and `failedSaveLeavesOldFileUnchanged` tests (ADR-008).
 - Derived data instead of caches. Personal records and exercise history are computed from saved sets each time they are shown, so an edit or delete can't leave a stale record (`recordsUpdateAfterAnEdit`, `recordsAndSessionsUpdateAfterADelete`; ADR-021).
+- A documented binary format for sensor recordings: a length-prefixed JSON header, then little-endian Float32 samples. The reader rejects damaged files and files from newer versions rather than guessing. A committed golden file with known bit patterns fails a test on any accidental format change, and a separate Python reader checks the same file independently of the Swift code. The Watch recorder that writes these files is planned (ADR-017).
 
 Designed, not built yet (V0.2):
 - Reliable delivery between two devices. The Watch keeps each set and recording until the phone confirms it is saved, and resends otherwise (at-least-once delivery). Resends are idempotent: the phone ignores set IDs it has already received and never overwrites a saved recording. Messages carry a type and a version, and an unrecognised message is never confirmed, so the Watch keeps the data until the phone app is updated (ADR-015, ADR-022).
 
 Planned (V0.2):
-- A documented binary format for sensor recordings: a length-prefixed JSON header, then Float32 samples in SI units, with a Python reader that checks the format independently of the Swift code (ADR-017).
 - A rep detector prototyped in Python, then written in Swift and checked by regression tests against about 10 committed recordings (ADR-013).
 
 ## How it's built
@@ -54,7 +54,7 @@ Planned (V0.2):
 - Risky code is tested first: the saved format, failure paths (an unreadable file, a failed save, a file from a newer version) and the rules behind them. ViewModel tests use fakes such as `FakeRepCounter`, `FailingWorkoutStorage` and `TestClock` instead of real storage, sensors or time; storage tests use real temporary files. `AppWiringTests` checks that one unreadable file doesn't affect the others, for example `unreadableExercisesFileDoesNotAffectWorkouts`.
 - Logic with no UI lives in a separate package (`WorkoutCore`), so most tests run on the Mac without a simulator.
 - Releases are semantic-version tags on `main` (`v0.1.0` to `v0.1.3`), each shipped as a TestFlight build.
-- Hard-to-reverse decisions are recorded as ADRs before or while they are built: 22 so far, 7 of them still proposed.
+- Hard-to-reverse decisions are recorded as ADRs before or while they are built: 22 so far, 6 of them still proposed.
 
 ## Architecture
 

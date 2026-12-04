@@ -64,3 +64,7 @@ fastlane/test_output
 
 # Xcode build output
 DerivedData/
+
+# Python (prototype/)
+.venv/
+__pycache__/

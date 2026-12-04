@@ -20,7 +20,7 @@ How Epoch Lifts is built and why. Each decision is recorded as an Architecture D
 | [014](#adr-014-signal-processing-for-counting-ml-for-quality) | Signal processing counts reps; small personal ML models judge rep quality | Proposed (V0.3) |
 | [015](#adr-015-the-phone-owns-workout-history) | The phone owns workout history; the Watch keeps only undelivered sets | Proposed (V0.2) |
 | [016](#adr-016-rep-counter-chosen-per-set) | The composition root picks the rep counter for each set | Proposed (V0.2) |
-| [017](#adr-017-binary-recording-files-with-a-json-header) | Recordings are binary Float32 files with a JSON header | Proposed (V0.2) |
+| [017](#adr-017-binary-recording-files-with-a-json-header) | Recordings are binary Float32 files with a JSON header | Implemented |
 | [018](#adr-018-rest-timer-and-rest-alerts) | The rest timer is a value type; alerts go through a protocol | Implemented |
 | [019](#adr-019-custom-exercises) | Custom exercises get permanent `custom-` IDs and their own file | Implemented |
 | [020](#adr-020-workout-templates) | Templates get their own file and never share IDs with workouts | Implemented |
@@ -413,15 +413,21 @@ Exercise catalogue:
 
 #### ADR-017: Binary recording files with a JSON header
 
-**Status:** Proposed (V0.2)
+**Status:** Implemented
 
 **Context:** Raw recordings become test fixtures and ML data, so changing their format later means converting all of them. The Watch writes about 100 samples a second and transfers each file after the set.
 
 **Decision:**
-- One file per recording, one recording per set, written once and never edited. The file starts with the header's length as an unsigned 32-bit little-endian integer, then the UTF-8 JSON header, then the samples. Labels are kept separately (ADR-022).
-- The header holds facts known when recording: the format version, the recording ID (also the file name), the optional ID of the set it belongs to (none in recording mode), the exercise ID, the start date as an ISO 8601 UTC string, the nominal sample rate (100 Hz), the axis names and units, the wrist (`left` or `right`) and crown side (`left` or `right`), the Watch model identifier from `hw.machine`, and the app version.
+- One file per recording, one recording per set, written once and never edited. The file starts with the header's length as an unsigned 32-bit little-endian integer, then the UTF-8 JSON header, then the samples. There is no sample count; it follows from the file length. Labels are kept separately (ADR-022).
+- The header holds facts known when recording: the format version, the recording ID, the optional ID of the set it belongs to (none in recording mode), the exercise ID, the start date as an ISO 8601 UTC string, the nominal sample rate (100 Hz), the axis names and units, the wrist (`left` or `right`) and crown side (`left` or `right`), the Watch model identifier from `hw.machine`, and the app version and build.
+- Header keys: `formatVersion` (starts at 1), `recordingID`, `setID`, `exerciseID`, `startDate`, `sampleRateHz`, `axes`, `wrist`, `crownSide`, `watchModel`, `appVersion`, `appBuild`. `axes` is a list of `{name, unit}` objects, `userAccelerationX` to `rotationRateZ`, with ASCII units `m/s^2` and `rad/s`. IDs are uppercase UUID strings, like `workouts.json`. `setID` and `exerciseID` are left out when there is none; `exerciseID` is always set in stage 1 but optional for later recordings with no exercise picked. The start date has exactly three decimal places (`2026-12-04T15:30:00.123Z`). The JSON is compact with sorted keys and unescaped slashes.
+- The header's `recordingID` is the recording's identity. Only the phone and Watch rely on the `<ID>.bin` file name; other readers never parse it, since copying can rename a file to `<ID> 2.bin`.
+- Labels have their own format version, starting at 1, and the same JSON settings. Keys: `formatVersion`, `recordingID`, `trueReps` (left out after Skip) and `isMessy`.
 - Each sample is a row of little-endian Float32 values: the timestamp in seconds since the recording started, always first and not listed in the header's axes, then 9 axes in header order: user acceleration x, y, z and gravity x, y, z in m/s², and rotation rate x, y, z in rad/s. CoreMotion samples are slightly irregular and sometimes dropped, so real timing is kept per sample rather than derived from the sample rate. Float32 timestamps stay precise to under a millisecond for recordings up to an hour.
-- Values are converted to SI units when written (ADR-006): CoreMotion's user acceleration and gravity, both in g, are multiplied by 9.80665 to give m/s²; rotation rates are already in rad/s.
+- The recorder converts values to SI units (ADR-006): CoreMotion's user acceleration and gravity, both in g, are multiplied by 9.80665 to give m/s²; rotation rates are already in rad/s. The format code stores the floats it is given, with no conversion or checks.
+- The Watch keeps a set's samples in memory and writes the file once at Finish, under 2.4 MB at the 10-minute cap. Writing never replaces an existing file.
+- Readers never change a file. They check only `formatVersion` first and reject one below 1 or newer than they know. They also reject a header length of zero, over 64 KiB or past the end of the file; axes that differ from the version's list; and samples that don't divide into whole rows. Zero samples is valid.
+- `recording-v1.bin`, a golden file with known values, is committed with the tests and never regenerated. Swift and Python both check it.
 - Gravity is recorded because vertical acceleration and wrist orientation need it, and it can't be rebuilt from the other axes. Wrist and crown side flip the axes' signs, and can't be recovered later either.
 - The start date is a string because Swift's default date encoding, seconds since 2001, would be misread by other tools.
 - No CSV export: a Python reader in `prototype/` reads the binary files directly.
@@ -433,6 +439,8 @@ Exercise catalogue:
 - 6 axes without gravity: a third smaller, but loses orientation for good.
 - Attitude quaternion as well: more orientation detail, but gravity already gives the tilt and the quaternion's heading drifts.
 - Int16 samples: half the size, but each axis needs a scale factor and loses precision. Can be added later as a new format version if size becomes a problem.
+- Streaming samples to the file during the set: survives an app crash mid-set, but the Watch then needs partial-file recovery. With no sample count in the header, it can be added later without a format change.
+- Dropping a partial last row: reads more files, but hides damage. A reader can be relaxed later; data it wrongly accepted can't be taken back.
 
 **Consequences:** About 4 KB a second, so a 40-second set is about 160 KB. Readers check the format version, like the workouts file (ADR-008). Reading and writing recordings is pure code in `WorkoutCore`, tested with `swift test`, and the Python reader checks the format independently.
 
