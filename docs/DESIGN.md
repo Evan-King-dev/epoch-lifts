@@ -1,6 +1,31 @@
 # Epoch Lifts: Design and Decisions
 
-How Epoch Lifts is built and why. Each decision is recorded as an Architecture Decision Record (ADR) with its context, decision, alternatives and consequences. Each ADR's status says whether it is accepted and built yet. ADRs were renumbered on 2026-11-22 into the order decisions were made; earlier commits use the old numbers.
+How Epoch Lifts is built and why. Each decision is recorded as an Architecture Decision Record (ADR) with its context, decision, alternatives and consequences. An ADR's status is Proposed, Accepted (not built yet) or Implemented, with the version it belongs to while it isn't built. Numbers are permanent; the next free one is ADR-023. Versions and planned features are in [ROADMAP.md](ROADMAP.md).
+
+| ADR | Decision | Status |
+|---|---|---|
+| [001](#adr-001-apple-watch-as-the-motion-sensor) | The Apple Watch is the motion sensor | Accepted (not built yet, V0.2) |
+| [002](#adr-002-mvvm) | MVVM where a screen has state and logic | Implemented |
+| [003](#adr-003-observable-swift-6-and-asyncstream) | `@Observable`, Swift 6 strict concurrency and `AsyncStream` from the start | Implemented |
+| [004](#adr-004-iphone-only-ios-17-minimum) | iPhone only, iOS 17 minimum | Implemented |
+| [005](#adr-005-shared-swift-package-workoutcore) | Code shared with the Watch lives in the local package `WorkoutCore` | Implemented |
+| [006](#adr-006-stable-exercise-ids-and-units) | Fixed string IDs for built-in exercises; weights stored in pounds as entered | Implemented |
+| [007](#adr-007-workout-data-model) | Codable structs; each logged exercise keeps a copy of its exercise | Implemented |
+| [008](#adr-008-workout-storage-protocol-with-a-json-file) | Versioned JSON files behind a storage protocol; a bad file is never overwritten | Implemented |
+| [009](#adr-009-one-protocol-for-all-rep-sources) | Every rep source implements `RepCountingService` | Implemented |
+| [010](#adr-010-rep-events-carry-metrics) | Rep events carry optional per-rep metrics | Implemented |
+| [011](#adr-011-workout-viewmodel-and-set-input) | Set flow in `WorkoutViewModel`; parsing and history rules in `WorkoutCore` | Implemented |
+| [012](#adr-012-rep-detection-on-the-watch-after-the-set) | Rep detection runs once on the Watch, after the set, over the whole recording | Proposed (V0.2) |
+| [013](#adr-013-fixture-tests-python-prototype-and-replay-counter) | The detector is prototyped in Python and checked in Swift against recorded fixtures | Proposed (V0.2) |
+| [014](#adr-014-signal-processing-for-counting-ml-for-quality) | Signal processing counts reps; small personal ML models judge rep quality | Proposed (V0.3) |
+| [015](#adr-015-the-phone-owns-workout-history) | The phone owns workout history; the Watch keeps only undelivered sets | Proposed (V0.2) |
+| [016](#adr-016-rep-counter-chosen-per-set) | The composition root picks the rep counter for each set | Proposed (V0.2) |
+| [017](#adr-017-binary-recording-files-with-a-json-header) | Recordings are binary Float32 files with a JSON header | Proposed (V0.2) |
+| [018](#adr-018-rest-timer-and-rest-alerts) | The rest timer is a value type; alerts go through a protocol | Implemented |
+| [019](#adr-019-custom-exercises) | Custom exercises get permanent `custom-` IDs and their own file | Implemented |
+| [020](#adr-020-workout-templates) | Templates get their own file and never share IDs with workouts | Implemented |
+| [021](#adr-021-exercise-stats-are-derived-never-stored) | Exercise stats are derived from saved sets, never stored | Implemented |
+| [022](#adr-022-recording-transfer-and-storage) | The Watch keeps each recording until the phone confirms it is saved | Proposed (V0.2) |
 
 ## 1. Goals and constraints
 
@@ -28,7 +53,7 @@ Views → ViewModels → Services / Persistence → Models
 
 | Layer | Responsibility |
 |---|---|
-| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`), pure logic on it (`Workout.duration`, `totalSets`), the workout history rules (`WorkoutHistory`, ADR-011), the rest countdown (`RestTimer`, ADR-018), the custom exercise rules (`ExerciseCatalogue`, ADR-019) and the template rules and form draft (`TemplateList`, `TemplateDraft`, ADR-020) and exercise stats (`ExerciseHistory`, ADR-021) |
+| Models | `Codable` data, the built-in exercise catalogue (`ExerciseType.defaults`) and the pure rules on them: workout history (`WorkoutHistory`, ADR-011), rest countdown (`RestTimer`, ADR-018), custom exercises (`ExerciseCatalogue`, ADR-019), templates (`TemplateList`, `TemplateDraft`, ADR-020), exercise stats (`ExerciseHistory`, ADR-021) |
 | Services | Rep counting, rest alerts |
 | Persistence | Saving and loading workouts, custom exercises and templates behind protocols |
 | ViewModels | Screen state, input validation, service calls; input parsing and checking are in `SetInput` and `SetDraft`, history rules in `WorkoutHistory` (ADR-011) |
@@ -40,11 +65,9 @@ Dependencies are passed in through `init`. Real implementations are created in o
 
 ## 3. Decision records
 
-### Foundations
-
 #### ADR-001: Apple Watch as the motion sensor
 
-**Status:** Accepted (built in V0.2)
+**Status:** Accepted (not built yet, V0.2)
 
 **Context:** Options for the motion source:
 
@@ -61,7 +84,7 @@ Dependencies are passed in through `init`. Real implementations are created in o
 **Consequences:**
 - Requires a watchOS target, `HKWorkoutSession` (keeps sensors running when the wrist is lowered) and WatchConnectivity.
 - Measures the wrist, not the bar. Works for lifts held in the hands, less well for leg machines. Velocity is less precise than with a bar sensor.
-- Several existing apps already count reps from Watch motion.
+- Existing apps already count reps from Watch motion, so the approach is known to work.
 
 #### ADR-002: MVVM
 
@@ -115,8 +138,6 @@ Dependencies are passed in through `init`. Real implementations are created in o
 
 **Consequences:** Detection is implemented and tested once. Creating the package now is cheap; moving code into one later is not.
 
-### V0.1
-
 #### ADR-006: Stable exercise IDs and units
 
 **Status:** Implemented
@@ -159,7 +180,7 @@ Workout                              one gym visit
 - "Logged…" types are what you actually did; `ExerciseType` is the catalogue entry. `RepCountSource` says where a set's rep count came from. Per-rep data (`RepMetrics`, ADR-010) is a separate, later field on `LoggedSet`, not a replacement for it.
 - Models are structs (or enums for fixed value sets), so copies never share state.
 - A `LoggedExercise` stores a copy of its `ExerciseType`, so history keeps the name even if the catalogue changes, and views need no lookup.
-- `LoggedExercise.restDuration` is the planned rest in seconds, not the rest taken. It is copied unchanged from the template entry when a workout starts (ADR-020), and clamped when used, never when stored. Nil means the global duration (ADR-018): exercises added by hand, template entries with no rest of their own, and workouts saved before the field existed. Logging, editing or deleting sets, adjusting a running rest and changing the global duration never change it.
+- `LoggedExercise.restDuration` is the planned rest in seconds, not the rest taken. It is copied unchanged from the template entry when a workout starts (ADR-020), and clamped when used, never when stored. Nil means the global duration (ADR-018): exercises added by hand, template entries with no rest of their own, and workouts saved before the field existed.
 - `weightLb` of 0 means bodyweight.
 - `Workout.endedAt` is nil while the workout is in progress. `isActive` and `totalSets` are computed. `duration(now:)` takes the current time as a parameter so it can be tested.
 - Workouts, logged exercises and sets use UUIDs generated once at creation. Only catalogue exercises need stable IDs (ADR-006).
@@ -222,7 +243,7 @@ protocol RepCountingService: AnyObject {
 - Reps are entered or corrected only after the set, in a number box, so the user never touches the phone mid-set. `correctCount(to:)` takes the typed number rather than a +/- difference, so a late sensor event can't shift the saved count away from what the user typed. Corrections are meant for after `stopCounting()`.
 - `ManualRepCounter` is the no-sensor source: used without a Watch, for exercises the wrist can't count, or when the Watch disconnects.
 
-**Consequences:** Adding a source means writing one class and adding it to the counter choice in the composition root (ADR-016, proposed in [ROADMAP.md](ROADMAP.md)).
+**Consequences:** Adding a source means writing one class and adding it to the counter choice in the composition root (ADR-016, proposed).
 
 #### ADR-010: Rep events carry metrics
 
@@ -251,18 +272,169 @@ struct RepEvent: Sendable {
 - `WorkoutViewModel` lives in the app target: it is iPhone screen state, and the Watch will have its own. Pure logic it uses, `SetInput` (parsing the weight and reps boxes), `SetDraft` (one form's boxes and error message, shared by logging and editing a set) and `WorkoutHistory` (the rules for changing the list of workouts), lives in `WorkoutCore` so it is tested with `swift test`.
 - Set flow: `beginSet` → `finishSet` → `completeSet` or `cancelSet`. `completeSet` passes the typed reps to `correctCount(to:)` and saves the counter's `count` (ADR-009), so there is no separate correction step.
 - Manual counters skip the lifting phase: there is nothing to count during the set, so `beginSet` goes straight to the weight and reps boxes. The ViewModel decides this from the counter's `sourceType`, never its concrete type.
-- Validation: weight is 0 or more (0 = bodyweight); reps are a whole number of 1 or more.
-- Pre-fill from the latest set of the same `ExerciseType.id` in this workout, otherwise the latest by `completedAt` in any other workout, however old: weight always, reps only when the counter reads 0, so a sensor count is never replaced. A workout may contain the same exercise more than once (the picker doesn't filter), so every copy counts. This workout comes first, so a clock set back can't make an older workout's set win. If history can't be read, the boxes start empty.
+- Validation: weight is 0 or more; reps are a whole number of 1 or more.
+- Pre-fill from the latest set of the same `ExerciseType.id` in this workout, otherwise the latest by `completedAt` in any other workout, however old: weight always, reps only when the counter reads 0, so a sensor count is never replaced. This workout comes first, so a clock set back can't make an older workout's set win. If history can't be read, the boxes start empty.
 - Editing a saved set changes its weight and reps directly, without the counter or changing `repSource`; the counter's correction (ADR-009) is only for the set in progress.
 - After a failed load, saving is off for the session (ADR-008).
 - An ended workout with no sets is deleted, so history never holds an empty entry.
-- Forgotten workouts: on load and whenever the app returns to the foreground, an active workout whose last activity (its latest set, or its start if it has no sets) is more than 4 hours old is ended at that time. Adding an exercise does not count as activity, nor does editing a set. Four hours is longer than any real rest between sets but short enough to end a forgotten workout before the next day's, and ending at the last activity keeps the duration real.
+- Forgotten workouts: on load and whenever the app returns to the foreground, an active workout whose last activity (its latest set, or its start if it has no sets) is more than 4 hours old is ended at that time. Four hours is longer than any real rest between sets but short enough to end a forgotten workout before the next day's, and ending at the last activity keeps the duration real.
 
 **Alternatives:** ViewModel in `WorkoutCore` (faster tests, but iPhone state in the shared package and `public` everywhere); no pre-fill (simpler, but most sets repeat the last one); pre-fill from this workout only (the first set of every exercise starts empty); asking on launch whether to end an old workout (an extra prompt for a case with one sensible answer); Start and Finish for every source (one flow, but two extra taps per manual set for nothing).
 
 **Consequences:** ViewModel tests need the simulator; the history rules they rely on are also tested on the Mac. Reading `repEvents` live waits for the Watch counter in V0.2.
 
-### After V0.1
+#### ADR-012: Rep detection on the Watch, after the set
+
+**Status:** Proposed (V0.2)
+
+**Context:** WatchConnectivity is not built for continuous streaming at ~100 Hz: messages can be delayed, batched or dropped, and file transfers are queued. Detecting reps while they happen means deciding before a rep is over, with filters that can only look backwards.
+
+**Decision:**
+- Rep detection is a pure function in `WorkoutCore` from a whole recording and a `RepDetectionSettings` value (filter cutoff, minimum rep duration, thresholds, with defaults) to the detected reps. It runs once, after Finish, so it may use zero-phase (forward and backward) filtering.
+- It runs on the Watch. The Watch sends the count and its `RepEvent`s as a small message; the recording file follows separately (ADR-022). The phone can run the same function on the file later.
+- The Watch's count fills the phone's reps box, which has the final say (ADR-015). If the phone is unreachable, the Watch keeps the set and syncs later.
+- One general detector. Settings per movement pattern are added only when a fixture fails with the defaults.
+- A live count during the set may come later as a separate, display-only estimate. It never decides the saved count.
+
+**Alternatives:**
+- Live detection on the Watch, sending `RepEvent`s during the set (the earlier version of this decision): a count while lifting, but backward-looking filters only, harder to tune and test, and two code paths for the final count.
+- Detection on the phone from the transferred file: one place to run and update it, but the count waits for the file transfer, and offline sets arrive with no count.
+
+**Consequences:**
+- The count reaches the phone about a second after Finish without waiting for the file, and offline Watch sets have a count.
+- All of a set's `RepEvent`s arrive at Finish (ADR-010).
+- Per-rep metrics can be derived from a recording whenever they are needed, so the direction is that metrics are never stored in `workouts.json`. Deleting a recording then loses its metrics, so the deletion policy for recordings of logged sets is decided together with this in stage 2.
+- Detection code runs on both platforms (ADR-005).
+
+#### ADR-013: Fixture tests, Python prototype and replay counter
+
+**Status:** Proposed (V0.2)
+
+**Context:** The simulators provide no motion data, and testing at the gym is slow. The detector is easiest to explore with plots in Python, but ships in Swift.
+
+**Decision:**
+- Regression tests call the detection function directly on recorded samples and check the result, with no counter or app involved.
+- About 10 short labelled recordings, at most 2 MB in total, are committed as fixtures under `WorkoutCore/Tests/WorkoutCoreTests/Fixtures/`. The full dataset stays outside the repository.
+- The detector is prototyped in Python first, in `prototype/` (data paths ignored by git). It uses only steps that are short to write in Swift: Butterworth biquads run forwards and backwards, simple edge padding, thresholds and a minimum spacing between peaks. No library shortcuts with hidden behaviour.
+- Python writes each fixture's expected count and rep times. Swift tests check the count exactly and rep times within a tolerance, not the filtered signal sample by sample.
+- `ReplayRepCounter` is a thin wrapper that plays a recording through the same detection function and `RepCountingService`, for demos and work in the simulator.
+
+**Alternatives:**
+- Swift only: one implementation, but slow to explore and plot.
+- Comparing filtered signals sample by sample: catches small drift, but differences in edge padding fail tests without changing any count.
+- Git LFS for a larger fixture set: more coverage, but extra tooling for CI and every clone.
+
+**Consequences:**
+- Detection changes that break counting fail a test that runs with `swift test`, without a simulator.
+- Python and Swift drifting apart shows up as a wrong count or rep time on a fixture.
+- Sensor and UI work can be done in the simulator, and the app can be demonstrated without a Watch.
+
+#### ADR-014: Signal processing for counting, ML for quality
+
+**Status:** Proposed (V0.3)
+
+**Context:** Collecting labelled motion data is the most expensive part of the ML work here.
+
+**Decision:**
+- Rep counting uses signal processing: smoothing, peak and valley detection, and a minimum rep duration.
+- ML is used for rep quality. Each detected rep is one training sample with about 10–20 engineered features (range of motion, concentric and eccentric timing, velocity, smoothness), classified with small classical models.
+- Models are personal: trained on one lifter's own recordings (the developer's), so they learn what that lifter's good and faulty reps look like. Training on several lifters may come later.
+- Faults (half reps, fast lowering, bouncing) are recorded on purpose and labelled one set at a time.
+- Dynamic time warping against a lifter's own good reps gives feedback without any training.
+
+**Risks:**
+
+| Risk | Mitigation |
+|---|---|
+| Model only fits one lifter | Accepted while models are personal; revisit if other lifters are added |
+| Model memorizes one session instead of learning the lifter | Test on sessions from days not in the training set |
+| Python and Swift feature code diverge | Run the same recording through both and compare outputs |
+| Velocity drift from integrating acceleration | Reset velocity to zero at the top and bottom of each rep |
+| Sensor placement varies | Prefer features that do not depend on orientation |
+
+**Limitations:** A single wrist sensor cannot assess full-body form, such as knee position.
+
+#### ADR-015: The phone owns workout history
+
+**Status:** Proposed (V0.2)
+
+**Context:** The Watch counts reps (ADR-012), but the phone keeps the history and runs the set flow (ADR-011). Without rules for who stores and drives what, a set could be lost, saved twice, edited on both devices, or skip the normal set flow.
+
+**Decision:**
+
+Ownership and online sets:
+
+- The phone owns the workout history. The Watch stores only sets it hasn't delivered yet.
+- When the phone is reachable, every set runs through the phone's ViewModel, Watch sets included. The phone tells the Watch which exercise is current; Start and Finish pressed on the Watch are forwarded to `beginSet` and `finishSet`. The count is checked in the phone's reps box and saved by `completeSet`, like any other set.
+- Only one device drives a given set.
+
+Offline sets:
+
+- When the phone is unreachable, the Watch runs the set itself and keeps the finished set, with its UUID, until the phone confirms it. The phone confirms a set only after it has been saved successfully: never while saving is off after a failed load, and not after a failed save. Unconfirmed sets stay on the Watch and are sent again. Offline sets are added to history as they arrive, without the correction step, and can be deleted afterwards like any set. They are added through a separate path that never changes the phone's set in progress (`setPhase`, `setDraft`).
+- An offline set carries its UUID, the workout ID, the `LoggedExercise` ID, reps and `completedAt`. If the exercise was added on the Watch, the Watch creates the `LoggedExercise` ID when the exercise is added and also sends its `ExerciseType`; the phone adds that exercise to the workout only if its ID isn't there yet. The phone fills in the weight with ADR-011's pre-fill rule, where "this workout" is the set's own workout, not the active one; otherwise 0. Sets that arrive together are added in `completedAt` order, so each one sees the sets before it.
+- Offline sets pass the same validation as `completeSet`: reps 1 or more, weight 0 or more.
+- If the Watch disconnects mid-set: `beginSet` creates the set's UUID and sends it to the Watch. If the Watch finishes that set offline, it keeps that UUID. When the phone receives a set whose UUID matches its own set in progress, it cancels its copy and adds the Watch's. This means `LoggedSet` IDs are created in `beginSet`, not `completeSet`.
+
+Dropped and duplicate sets:
+
+- An offline set that fails validation, or whose workout no longer exists on the phone, is dropped and logged, and its ID is still recorded so resends are ignored. The Watch can't start a workout while the phone is unreachable. A missing workout means it was deleted on the phone, by the user or by the forgotten-workout rule.
+- The phone keeps the IDs of every offline set it has received, and ignores any incoming set whose UUID is already in history or in that list. Resending is always safe and a deleted set never comes back.
+- A set that is ignored as a duplicate or dropped is still confirmed, once the history and received IDs are saved, so the Watch stops resending it.
+
+Exercise catalogue:
+
+- The phone owns the exercise catalogue, custom exercises included. The Watch gets a read-only list and can't create, rename or archive exercises.
+- While the saved custom exercises can't be read, the phone sends no catalogue update and the Watch keeps its last list.
+- The phone doesn't check an offline set's exercise against the catalogue: archived, renamed or unknown, it is added to the workout as sent.
+- A received set never changes the catalogue.
+
+**Alternatives:**
+- The Watch always delivers finished sets: one save path, but correcting a count means editing a set that is already saved, and Watch sets skip the `RepCountingService` correction flow.
+- The phone drives every set from its own buttons and the Watch only counts: simplest, but the phone must be in hand for each set, which undercuts ADR-001.
+- Both devices keep full copies and merge: most flexible offline, but needs conflict rules, which is a sync engine.
+
+**Consequences:** Watch sets made with the phone reachable use the same path as manual sets, so the core requirement holds for the main source. Offline sets are the one path that skips `completeSet`. `WorkoutStorage` changes: load and save carry the workouts and the received offline set IDs as one value, saved atomically together in the workouts file (ADR-008), so the two can never disagree. The Watch app can't show history beyond the current workout.
+
+**Open:** the forgotten-workout rule must not delete a workout that may still receive offline Watch sets; late sets for an ended workout are added to it.
+
+#### ADR-016: Rep counter chosen per set
+
+**Status:** Proposed (V0.2)
+
+**Context:** The ViewModel takes one counter at launch, but a set may need the Watch or manual counting depending on the exercise and whether the Watch is reachable (ADR-009).
+
+**Decision:** The ViewModel is given a function that returns the counter for a set, called in `beginSet` with the exercise. The composition root supplies the function: the Watch counter when it is reachable and the exercise can be counted from the wrist, otherwise `ManualRepCounter`. The ViewModel still sees only `RepCountingService`. This covers every set run on the phone, including Watch sets started from the Watch (ADR-015); offline Watch sets don't go through `beginSet`.
+
+**Alternatives:**
+- The ViewModel holds a Watch and a manual counter and picks: simple, but the ViewModel learns about concrete sources.
+- A per-exercise "Count with Watch" setting: clear to the user, but no automatic fallback when the Watch disconnects. Can be added on top later.
+
+**Consequences:** Fallback rules live in one place and can be tested without a Watch. A set keeps the counter it started with until it is completed or cancelled.
+
+#### ADR-017: Binary recording files with a JSON header
+
+**Status:** Proposed (V0.2)
+
+**Context:** Raw recordings become test fixtures and ML data, so changing their format later means converting all of them. The Watch writes about 100 samples a second and transfers each file after the set.
+
+**Decision:**
+- One file per recording, one recording per set, written once and never edited. The file starts with the header's length as an unsigned 32-bit little-endian integer, then the UTF-8 JSON header, then the samples. Labels are kept separately (ADR-022).
+- The header holds facts known when recording: the format version, the recording ID (also the file name), the optional ID of the set it belongs to (none in recording mode), the exercise ID, the start date as an ISO 8601 UTC string, the nominal sample rate (100 Hz), the axis names and units, the wrist (`left` or `right`) and crown side (`left` or `right`), the Watch model identifier from `hw.machine`, and the app version.
+- Each sample is a row of little-endian Float32 values: the timestamp in seconds since the recording started, always first and not listed in the header's axes, then 9 axes in header order: user acceleration x, y, z and gravity x, y, z in m/s², and rotation rate x, y, z in rad/s. CoreMotion samples are slightly irregular and sometimes dropped, so real timing is kept per sample rather than derived from the sample rate. Float32 timestamps stay precise to under a millisecond for recordings up to an hour.
+- Values are converted to SI units when written (ADR-006): CoreMotion's user acceleration and gravity, both in g, are multiplied by 9.80665 to give m/s²; rotation rates are already in rad/s.
+- Gravity is recorded because vertical acceleration and wrist orientation need it, and it can't be rebuilt from the other axes. Wrist and crown side flip the axes' signs, and can't be recovered later either.
+- The start date is a string because Swift's default date encoding, seconds since 2001, would be misread by other tools.
+- No CSV export: a Python reader in `prototype/` reads the binary files directly.
+
+**Alternatives:**
+- CSV everywhere: readable and easy in Python, but about 3–4× larger and slower to write on the Watch.
+- Header in a separate file: easier to read by eye, but two files per set to transfer and keep together.
+- Sample rate only, no timestamps: smaller, but loses real timing that can't be recovered later.
+- 6 axes without gravity: a third smaller, but loses orientation for good.
+- Attitude quaternion as well: more orientation detail, but gravity already gives the tilt and the quaternion's heading drifts.
+- Int16 samples: half the size, but each axis needs a scale factor and loses precision. Can be added later as a new format version if size becomes a problem.
+
+**Consequences:** About 4 KB a second, so a 40-second set is about 160 KB. Readers check the format version, like the workouts file (ADR-008). Reading and writing recordings is pure code in `WorkoutCore`, tested with `swift test`, and the Python reader checks the format independently.
 
 #### ADR-018: Rest timer and rest alerts
 
@@ -275,7 +447,7 @@ struct RepEvent: Sendable {
 - The alert goes through a `RestAlert` protocol in `WorkoutCore`. `NotificationRestAlert` (a local notification with sound, also shown while the app is open) is wired in the composition root; tests use a recording fake. The Watch adds its own implementation.
 - Notification permission is asked the first time a rest is scheduled. If it is denied, the countdown is shown in the app only.
 - A rest lasts as long as the exercise's own `restDuration` (ADR-007), clamped to the allowed range, otherwise the global duration, which is kept in `UserDefaults`, not in the workouts file. Both are read when the set is saved. One function on `LoggedExercise` in `WorkoutCore` decides, for the timer and the workout screen alike.
-- An exercise's rest is set in a template (ADR-020), never mid-workout. Adjusting a running rest changes neither the exercise's value nor the global one. The workout screen shows which duration applies to each exercise.
+- An exercise's rest is set in a template (ADR-020), never mid-workout. Adjusting a running rest changes neither the exercise's value nor the global one.
 - Rest state is never saved: if the app is closed mid-rest, the scheduled notification still fires.
 
 **Alternatives:** timer logic in the ViewModel only (simpler today, but the Watch would rewrite and retest it); the view scheduling notifications itself (no protocol, but untested logic in a view); a duration on `ExerciseType` (a model change for a choice that belongs to a workout plan).
@@ -313,13 +485,13 @@ struct RepEvent: Sendable {
 - Templates are saved in their own file, `templates.json`, behind `TemplateStorage`, under the ADR-008 rules.
 - The file fails independently, with its own saving-off state: if templates can't be read, everything else still works, and if the custom exercises can't be read, templates work from their copies. Changes are made on a copy and kept only if the save succeeds.
 - IDs are UUIDs created once and never shared between templates and workouts, in either direction: a reused `LoggedExercise` ID would let deleting an exercise remove saved sets from another workout. The models' initializers take no ID, so code outside `WorkoutCore` can't pass one in.
-- An entry's optional `restDuration` is in seconds and nil means the global duration (ADR-018). It is clamped when used, never on load. It is in the format from the first version, so per-exercise rest needed no new one. The edit screen changes it only when its control is used, so an out-of-range stored value survives other edits.
+- An entry's optional `restDuration` is in seconds and nil means the global duration (ADR-018). It is clamped when used, never on load. It is in the format from the first version, so per-exercise rest needed no new one. Saving an edit never clamps a stored value that wasn't changed.
 - Duplicate exercises are allowed. There are no target sets, reps or weights, and no dates. Templates can be permanently deleted, unlike custom exercises, because saved sets never refer to them.
 - `TemplateList`, a pure value type in `WorkoutCore`, holds the rules. Names follow the exercise name rules (ADR-019) but are unique among templates only, and are checked on create and rename only.
 - A template needs at least one exercise when created or changed. One loaded with none is kept and can still be started, so loading never rejects or alters saved data.
-- The current name of an exercise comes from one `ExerciseCatalogue` lookup, by ID only, archived exercises included. An ID that isn't in the catalogue keeps the copy's name. Renames never update template copies, and archived exercises stay in templates. The lookup is used to show a template, to start one, and by "Save as template" before storing.
+- The current name of an exercise comes from one `ExerciseCatalogue` lookup, by ID only, archived exercises included. An ID that isn't in the catalogue keeps the copy's name. Renames never update template copies, and archived exercises stay in templates.
 - `TemplateListViewModel` gets the lookup as a function from the composition root, so it doesn't depend on `ExerciseCatalogueViewModel`.
-- Starting is one `WorkoutHistory` operation and one save. It takes `PlannedExercise` values (an exercise already looked up, and its rest), never `TemplateExercise` values or IDs, so `WorkoutHistory` knows nothing about templates or the catalogue, and it makes every `LoggedExercise` itself. Order, duplicates and rests are kept. It does nothing if a workout is active, and opens no set. If the save fails, the workout carries on in memory with the error shown.
+- Starting is one `WorkoutHistory` operation and one save. It takes `PlannedExercise` values (an exercise already looked up, and its rest), never `TemplateExercise` values or IDs, so `WorkoutHistory` knows nothing about templates or the catalogue, and it makes every `LoggedExercise` itself. Order, duplicates and rests are kept. It does nothing if a workout is active. If the save fails, the workout carries on in memory with the error shown.
 - "Save as template" works on ended workouts only and keeps every exercise in order, including duplicates and those with no sets. Each stored rest is copied back unchanged, nil included.
 - `Workout` doesn't record which template it came from. An optional field can be added if a feature needs it.
 
@@ -343,14 +515,40 @@ struct RepEvent: Sendable {
 
 **Consequences:** Every edit, delete and future source of sets is reflected without extra code. Each screen rescans all workouts; fine at a lifter's data size, and a cache can be added later without a format change.
 
-ADR-012 to 017 and ADR-022 are proposed; see [ROADMAP.md](ROADMAP.md).
+#### ADR-022: Recording transfer and storage
+
+**Status:** Proposed (V0.2)
+
+**Context:** Recordings are the test fixtures and the ML dataset, and a lost one can't be recorded again. `transferFile` is queued, the phone app may not be running, and the system deletes a received file as soon as the receive callback returns. In stage 1 the Watch app only records and labels sets; it doesn't log them.
+
+**Decision:**
+- One `HKWorkoutSession` runs for the whole gym visit, so the app stays in front and motion keeps flowing with the wrist down. Nothing is saved to Health. CoreMotion updates start and stop with each set.
+- The exercise is picked from the built-in catalogue before Start. After Finish, the true rep count is entered with the crown, before the detected count is shown so it can't anchor the entry, with an optional "messy set" flag for anything outside a normal set (a bumped machine, a seat adjusted mid-set, Finish pressed late). Skip leaves the count empty.
+- A recording stops itself after 10 minutes and is marked messy.
+- Labels (format version, recording ID, true reps or none, messy) are kept in a local file next to the recording on the Watch and sent in the metadata of the recording's `transferFile`, never as a second transfer. A recording that was never labelled is sent with no true reps. The phone saves them as `<id>.labels.json` next to `<id>.bin`.
+- The phone moves the received file out of the inbox synchronously inside `session(_:didReceive:)`, which runs off the main thread, with no hop to the main actor first. Only the confirmation and UI updates go to the main actor.
+- A recording counts as saved when both `<id>.bin` and `<id>.labels.json` exist. An existing `.bin` is never overwritten; a resend writes only a missing labels file.
+- Once a recording is saved, the phone confirms with `transferUserInfo`, whose queued delivery survives the Watch being out of reach. If the move or save fails, the error is logged and nothing is confirmed.
+- The Watch deletes a recording and its labels file only when the confirmation arrives. On launch it resends every unconfirmed recording that isn't still in `outstandingFileTransfers`.
+- Both messages carry a `type` (`recording` or `recordingSaved`) and a `version`, separate from the file format versions. An unrecognised message is logged and ignored, and ignored means never confirmed: the phone doesn't confirm an unknown recording message, so the Watch keeps the file and resends it after the phone app updates, and the Watch keeps the file if a `recordingSaved` is unknown.
+- Both devices keep recordings in Application Support, never Documents. The phone keeps them until deleted by hand from a plain recordings list (Share, Delete, and Delete All with a warning that deletion is permanent), and includes them in device backups.
+
+**Alternatives:**
+- Delete on the Watch when the transfer finishes: simpler, but a file the phone failed to save is lost.
+- `sendMessage` for the confirmation: immediate, but both apps must be reachable at that moment.
+- Labels as a second transferred file: two files to transfer and keep together, the problem ADR-017 avoids.
+- Labels entered on the Mac afterwards: no Watch UI, but counts are remembered hours later instead of seconds.
+- Recordings excluded from backup: smaller backups, but a lost phone loses the dataset.
+- A workout session per set: simpler state, but a start-up delay before every set and the app leaves the screen between sets.
+
+**Consequences:** Recordings use the same confirm-then-delete rule as offline sets (ADR-015), so resending is always safe. The phone's receive code is a synchronous function tested with temporary files. The Watch keeps unconfirmed recordings with no size cap for now. Recordings of logged sets, and when they are deleted, are decided in stage 2.
 
 ## 4. Testing
 
 - Tests use Swift Testing (`@Test`, `#expect`) rather than XCTest: less boilerplate, and parameterized tests are built in.
 - Layers are built bottom-up. Each step ends with passing tests and a commit.
 - ViewModels are tested with a fake rep counter and `InMemoryWorkoutStorage`.
-- Persistence is tested by saving and reloading data.
+- Persistence is tested by saving and reloading data, including corrupt files, a newer `formatVersion` and failed saves, which must leave the old file untouched.
 - From V0.2, rep detection is tested by running the detection function directly on recorded motion files.
 - CI (GitHub Actions) runs the package and app tests on pull requests and pushes to main.
 
@@ -382,3 +580,5 @@ V0.2 (Apple Watch), stage 1: get motion data off the Watch, then a simple rep de
 20. In recording mode, the Watch shows the detected count beside the entered one
 
 V0.2, later stages: replay counter, the Watch count in the phone's set flow (ADR-015, ADR-016), range-of-motion validation.
+
+ADRs were renumbered on 2026-11-22 into the order decisions were made; commits before then use the old numbers.
