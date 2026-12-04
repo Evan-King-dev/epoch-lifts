@@ -1,0 +1,6 @@
+[project]
+name = "epoch-lifts-prototype"
+version = "0.1.0"
+description = "Python tools for Epoch Lifts recordings: a reader now, rep detection prototypes later."
+requires-python = ">=3.12"
+dependencies = ["numpy"]
