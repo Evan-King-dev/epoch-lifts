@@ -54,7 +54,7 @@ Planned (V0.2):
 - Risky code is tested first: the saved format, failure paths (an unreadable file, a failed save, a file from a newer version) and the rules behind them. ViewModel tests use fakes such as `FakeRepCounter`, `FailingWorkoutStorage` and `TestClock` instead of real storage, sensors or time; storage tests use real temporary files. `AppWiringTests` checks that one unreadable file doesn't affect the others, for example `unreadableExercisesFileDoesNotAffectWorkouts`.
 - Logic with no UI lives in a separate package (`WorkoutCore`), so most tests run on the Mac without a simulator.
 - Releases are semantic-version tags on `main` (`v0.1.0` to `v0.1.3`), each shipped as a TestFlight build.
-- Hard-to-reverse decisions are recorded as ADRs before or while they are built: 22 so far, 7 of them still proposed.
+- Hard-to-reverse decisions are recorded as ADRs before or while they are built: 22 so far, 6 of them still proposed.
 
 ## Architecture
 
