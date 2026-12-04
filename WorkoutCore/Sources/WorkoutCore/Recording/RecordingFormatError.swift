@@ -1,4 +1,4 @@
-/// Why a recording or labels file could not be read. The reader never changes the file.
+/// Why a recording or labels file could not be read or written. The reader never changes the file.
 public enum RecordingFormatError: Error, Equatable {
     /// The file is from a newer format version than this build can read.
     case newerFormatVersion(Int)
@@ -12,4 +12,7 @@ public enum RecordingFormatError: Error, Equatable {
 
     /// The samples don't divide into whole rows, so the file was cut short or damaged.
     case partialSample
+
+    /// Writing only: the header would be over `RecordingFormat.maxHeaderLength`, so no reader would accept the file.
+    case headerTooLarge
 }

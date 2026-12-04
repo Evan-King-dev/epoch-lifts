@@ -43,9 +43,11 @@ public enum RecordingFormat {
 
     // MARK: Recordings
 
-    /// Returns the bytes of a recording file.
+    /// Returns the bytes of a recording file. Throws `RecordingFormatError.headerTooLarge` if the
+    /// header is over `maxHeaderLength`, so every file written can be read back.
     public static func encode(_ recording: Recording) throws -> Data {
         let header = try makeEncoder().encode(recording.header)
+        guard header.count <= maxHeaderLength else { throw RecordingFormatError.headerTooLarge }
 
         var bytes: [UInt8] = []
         bytes.reserveCapacity(4 + header.count + recording.samples.count * bytesPerSample)
@@ -64,10 +66,14 @@ public enum RecordingFormat {
     public static func decode(_ data: Data) throws -> Recording {
         guard data.count >= 4 else { throw RecordingFormatError.corruptHeader }
 
-        let headerLength = Int(readLittleEndianUInt32(data, at: 0))
-        guard headerLength > 0, headerLength <= maxHeaderLength, headerLength <= data.count - 4 else {
+        // Checked as UInt32 first: `Int` is 32-bit on watchOS (arm64_32), where converting a
+        // length above Int32.max would trap.
+        let rawHeaderLength = readLittleEndianUInt32(data, at: 0)
+        guard rawHeaderLength > 0, rawHeaderLength <= UInt32(maxHeaderLength) else {
             throw RecordingFormatError.corruptHeader
         }
+        let headerLength = Int(rawHeaderLength)
+        guard headerLength <= data.count - 4 else { throw RecordingFormatError.corruptHeader }
 
         let headerStart = data.startIndex + 4
         let headerData = data[headerStart..<(headerStart + headerLength)]
@@ -106,15 +112,16 @@ public enum RecordingFormat {
     ///
     /// Writes a temporary file in the same folder, then moves it into place. The move refuses to
     /// replace an existing file and is a single rename, so a failed write never leaves a partial
-    /// file under the real name.
+    /// file under the real name. A failed write or move removes the temporary file; only the app
+    /// dying mid-write can leave one behind.
     public static func write(_ recording: Recording, to fileURL: URL) throws {
         let data = try encode(recording)
         let folder = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
         let temporaryURL = folder.appending(path: ".\(UUID().uuidString).tmp")
-        try data.write(to: temporaryURL)
         do {
+            try data.write(to: temporaryURL)
             try FileManager.default.moveItem(at: temporaryURL, to: fileURL)
         } catch {
             try? FileManager.default.removeItem(at: temporaryURL)
@@ -203,6 +210,8 @@ public enum RecordingFormat {
     /// Parses exactly the form `dateString(_:)` writes, and nothing looser, such as a date
     /// without milliseconds or with another time zone.
     static func date(fromString text: String) -> Date? {
+        guard text.utf8.count == 24, text.utf8.allSatisfy({ $0 < 0x80 }) else { return nil }
+        // Still checked after: "\r\n" is ASCII but one Character, so 24 bytes can be 23 characters.
         let characters = Array(text)
         guard characters.count == 24, characters[19] == ".", characters[23] == "Z",
               characters[20..<23].allSatisfy({ $0.isASCII && $0.isNumber }),

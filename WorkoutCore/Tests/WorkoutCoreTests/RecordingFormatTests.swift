@@ -68,8 +68,8 @@ private func headerString(of file: Data) throws -> String {
 }
 
 /// A valid header as JSON text, edited by the failure tests.
-private func validHeaderJSON() throws -> String {
-    try headerString(of: RecordingFormat.encode(Recording(header: makeHeader(), samples: [])))
+private func validHeaderJSON(_ recording: Recording? = nil) throws -> String {
+    try headerString(of: RecordingFormat.encode(recording ?? Recording(header: makeHeader(), samples: [])))
 }
 
 // MARK: - Round trips and saved strings
@@ -156,10 +156,22 @@ struct RecordingFormatTests {
         #expect(abs(decoded.header.startDate.timeIntervalSince(header.startDate)) < 0.001)
     }
 
-    @Test(arguments: ["15:30:00Z", "15:30:00.12Z", "15:30:00.1234Z", "15:30:00.123+00:00", "15:30:00.+12Z"])
+    /// The last case is 24 bytes but 23 characters, since "\r\n" is one `Character`.
+    @Test(arguments: [
+        "15:30:00Z", "15:30:00.12Z", "15:30:00.1234Z", "15:30:00.123+00:00", "15:30:00.+12Z",
+        "15:30:00.\u{0661}\u{0662}\u{0663}Z", #"15:30:00.1\r\nZ"#,
+    ])
     func startDateInAnotherFormIsRejected(time: String) throws {
         let json = try validHeaderJSON().replacingOccurrences(of: "15:30:00.123Z", with: time)
         #expect(throws: DecodingError.self) { try RecordingFormat.decode(makeFile(headerJSON: json)) }
+    }
+
+    @Test(arguments: [-0.25, -1234.567, -86_400.001])
+    func startDateBefore1970RoundTrips(secondsSince1970: Double) throws {
+        var header = try makeHeader()
+        header.startDate = Date(timeIntervalSince1970: secondsSince1970)
+        let decoded = try RecordingFormat.decode(RecordingFormat.encode(Recording(header: header, samples: [])))
+        #expect(decoded.header.startDate == header.startDate)
     }
 
     @Test func startDateBefore1970KeepsAPositiveMillisecondPart() throws {
@@ -167,6 +179,23 @@ struct RecordingFormatTests {
         header.startDate = Date(timeIntervalSince1970: -0.25)
         let file = try RecordingFormat.encode(Recording(header: header, samples: []))
         #expect(try headerObject(of: file)["startDate"] as? String == "1969-12-31T23:59:59.750Z")
+    }
+
+    /// Forward compatibility: a key added by a later build without a version bump is ignored.
+    @Test func unknownHeaderKeysAreIgnored() throws {
+        let recording = Recording(header: try makeHeader(), samples: [])
+        let json = try validHeaderJSON(recording).replacingOccurrences(of: #"{"appBuild""#, with: #"{"futureKey":{"a":[1,2]},"appBuild""#)
+        #expect(json.contains("futureKey"))
+        #expect(try RecordingFormat.decode(makeFile(headerJSON: json)) == recording)
+    }
+
+    /// A header no reader would accept is never written.
+    @Test func encodingAnOversizedHeaderThrows() throws {
+        var header = try makeHeader()
+        header.watchModel = String(repeating: "W", count: RecordingFormat.maxHeaderLength)
+        #expect(throws: RecordingFormatError.headerTooLarge) {
+            try RecordingFormat.encode(Recording(header: header, samples: []))
+        }
     }
 
     /// The format stores exactly the floats it is given: no unit conversion, no checks.
@@ -219,6 +248,13 @@ struct RecordingFormatFailureTests {
         }
     }
 
+    /// Lengths above Int32.max would trap if converted to `Int` on watchOS (arm64_32) before the check.
+    @Test(arguments: [UInt32(0x8000_0000), UInt32(0xFFFF_FFFF)])
+    func headerLengthAboveInt32MaxIsCorrupt(length: UInt32) throws {
+        let file = makeFile(headerJSON: try validHeaderJSON(), headerLength: length)
+        #expect(throws: RecordingFormatError.corruptHeader) { try RecordingFormat.decode(file) }
+    }
+
     @Test func headerLengthPastTheEndIsCorrupt() throws {
         let json = try validHeaderJSON()
         let file = makeFile(headerJSON: json, headerLength: UInt32(json.utf8.count + 1))
@@ -258,6 +294,13 @@ struct RecordingFormatFailureTests {
     func formatVersionBelowOneIsCorrupt(version: Int) throws {
         let json = try validHeaderJSON().replacingOccurrences(of: #""formatVersion":1"#, with: #""formatVersion":\#(version)"#)
         #expect(throws: RecordingFormatError.corruptHeader) { try RecordingFormat.decode(makeFile(headerJSON: json)) }
+    }
+
+    /// `formatVersion` must be a JSON integer.
+    @Test(arguments: [#""1""#, "1.5", "true"])
+    func formatVersionOfAnotherTypeThrowsTheDecodingError(version: String) throws {
+        let json = try validHeaderJSON().replacingOccurrences(of: #""formatVersion":1"#, with: #""formatVersion":\#(version)"#)
+        #expect(throws: DecodingError.self) { try RecordingFormat.decode(makeFile(headerJSON: json)) }
     }
 
     @Test func axesInAnotherOrderAreRejected() throws {
@@ -376,6 +419,23 @@ struct RecordingGoldenFileTests {
         #expect(header?.first == "{")
         #expect(header?.last == "}")
         #expect(data.count == 4 + length + 3 * 40)
+    }
+
+    /// A file cut short anywhere but between whole rows is rejected; at a row boundary it reads
+    /// the rows before the cut, and right after the header it has zero samples.
+    @Test func truncatedAtEveryByteIsRejectedUnlessAtARowBoundary() throws {
+        let data = try Self.goldenData()
+        let samplesStart = data.count - 3 * 40
+
+        for length in 0..<data.count {
+            let truncated = data.prefix(length)
+            let afterHeader = length - samplesStart
+            if afterHeader >= 0, afterHeader % 40 == 0 {
+                #expect(try RecordingFormat.decode(truncated).samples.count == afterHeader / 40)
+            } else {
+                #expect(throws: RecordingFormatError.self, "length \(length)") { try RecordingFormat.decode(truncated) }
+            }
+        }
     }
 
     /// 0.1 isn't exact in binary; the file holds the nearest Float32, 0x3DCCCCCD.

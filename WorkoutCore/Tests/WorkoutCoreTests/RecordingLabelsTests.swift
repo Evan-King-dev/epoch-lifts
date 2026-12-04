@@ -50,6 +50,18 @@ struct RecordingLabelsTests {
         }
     }
 
+    @Test(arguments: [#""1""#, "1.5", "true"])
+    func formatVersionOfAnotherTypeThrowsTheDecodingError(version: String) {
+        let text = #"{"formatVersion":\#(version),"isMessy":false,"recordingID":"0E9F3C2A-5B7D-4E61-8A2C-1D3F5B7A9C0E"}"#
+        #expect(throws: DecodingError.self) { try RecordingFormat.decodeLabels(Data(text.utf8)) }
+    }
+
+    /// Forward compatibility: a key added by a later build without a version bump is ignored.
+    @Test func unknownKeysAreIgnored() throws {
+        let text = #"{"formatVersion":1,"futureKey":"x","isMessy":true,"recordingID":"0E9F3C2A-5B7D-4E61-8A2C-1D3F5B7A9C0E","trueReps":5}"#
+        #expect(try RecordingFormat.decodeLabels(Data(text.utf8)) == RecordingLabels(recordingID: recordingID, trueReps: 5, isMessy: true))
+    }
+
     @Test func missingKeyThrowsTheDecodingError() {
         let text = #"{"formatVersion":1,"recordingID":"0E9F3C2A-5B7D-4E61-8A2C-1D3F5B7A9C0E"}"#
         #expect(throws: DecodingError.self) { try RecordingFormat.decodeLabels(Data(text.utf8)) }
