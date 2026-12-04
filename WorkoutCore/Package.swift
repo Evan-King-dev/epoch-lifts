@@ -16,6 +16,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "WorkoutCore"),
-        .testTarget(name: "WorkoutCoreTests", dependencies: ["WorkoutCore"]),
+        .testTarget(name: "WorkoutCoreTests", dependencies: ["WorkoutCore"], resources: [.copy("Fixtures")]),
     ]
 )
