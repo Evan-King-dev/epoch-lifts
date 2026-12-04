@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/Evan-King-dev/epoch-lifts/actions/workflows/ci.yml/badge.svg)](https://github.com/Evan-King-dev/epoch-lifts/actions/workflows/ci.yml)
 
-A workout tracker for iPhone, built solo in Swift 6 and SwiftUI. Manual logging is on TestFlight (v0.1.3). Next is Apple Watch rep counting from wrist motion, then per-rep feedback from small on-device ML models.
+A workout tracker for iPhone, built solo as a portfolio project and used for real training. The released version (v0.1.3, on TestFlight) logs workouts on the device, with versioned storage that protects saved data across releases, interface-based design and CI on every pull request. Next is Apple Watch rep counting from motion data, then per-rep feedback from small on-device ML models.
 
 ## Why this project
 
-Typing in every rep gets tedious, and a lot of people stop logging because of it. I want the Watch to count reps and the motion data to say something useful about each one. It's also how I'm learning iOS and watchOS development, motion signal processing and on-device ML alongside my software engineering degree.
+This started as a portfolio project, but it's also the app I train with, so its bugs and missing features show up at the gym before anyone else sees them. Typing in every rep gets tedious, and a lot of people stop logging because of it. I want the Watch to count reps and the motion data to say something useful about each one. I'm also using it to practise engineering that course projects rarely need: keeping user data safe across releases, designing for parts that don't exist yet, syncing two devices that are often out of reach of each other, and turning noisy sensor data into tested code.
 
 ## Features
 
@@ -34,13 +34,27 @@ Versions and planned features are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Design decisions
 
-The core requirement is that rep data can come from manual input, the Watch or a replayed recording without changing any UI code. Each decision is recorded with its alternatives in [docs/DESIGN.md](docs/DESIGN.md).
+Each decision is an ADR in [docs/DESIGN.md](docs/DESIGN.md), with the alternatives considered and the trade-offs accepted.
 
-- Rep sources sit behind one protocol, `RepCountingService`. Manual input uses it today. The Watch and replay counters will use the same protocol, so they need no UI changes (ADR-009).
-- A bad file never wipes saved history. Each file carries a `formatVersion`. A corrupt or newer file throws and is left untouched, and saving turns off for that file only. Saves are atomic (ADR-008).
-- Swift 6 strict concurrency from the first commit, because sensor callbacks, Watch messages and UI updates run on different threads (ADR-003).
-- Personal records are derived from saved sets each time instead of cached, so an edit or delete can't leave a wrong record (ADR-021).
-- Every feature lands as a branch and a pull request. CI runs the tests on each one, and the risky parts (saved format, failure paths) are tested first.
+Built:
+- Interface-based design and dependency injection. Rep counting, storage and rest alerts sit behind interfaces (`RepCountingService`, `WorkoutStorage`, `RestAlert`) that are passed in through initializers and wired in one composition root. Manual counting uses `RepCountingService` today, and the Watch and replay counters will plug into the same interface with no UI changes (ADR-009).
+- Schema versioning and data integrity. Each saved JSON file carries a `formatVersion`. A corrupt file, or one written by a newer version, is rejected and left untouched, and saving turns off for that file only, so a bad read never overwrites saved history. Writes are atomic. Each of the three files has `corruptFileThrowsAndIsLeftUnchanged`, `newerFormatVersionThrowsAndIsLeftUnchanged` and `failedSaveLeavesOldFileUnchanged` tests (ADR-008).
+- Derived data instead of caches. Personal records and exercise history are computed from saved sets each time they are shown, so an edit or delete can't leave a stale record (`recordsUpdateAfterAnEdit`, `recordsAndSessionsUpdateAfterADelete`; ADR-021).
+
+Designed, not built yet (V0.2):
+- Reliable delivery between two devices. The Watch keeps each set and recording until the phone confirms it is saved, and resends otherwise (at-least-once delivery). Resends are idempotent: the phone ignores set IDs it has already received and never overwrites a saved recording. Messages carry a type and a version, and an unrecognised message is never confirmed, so the Watch keeps the data until the phone app is updated (ADR-015, ADR-022).
+
+Planned (V0.2):
+- A documented binary format for sensor recordings: a length-prefixed JSON header, then Float32 samples in SI units, with a Python reader that checks the format independently of the Swift code (ADR-017).
+- A rep detector prototyped in Python, then written in Swift and checked by regression tests against about 10 committed recordings (ADR-013).
+
+## How it's built
+
+- Every change goes through a feature branch and a pull request. GitHub Actions runs the app tests (iOS simulator) and the package tests (macOS) on each one, and `main` only accepts pull requests that pass.
+- Risky code is tested first: the saved format, failure paths (an unreadable file, a failed save, a file from a newer version) and the rules behind them. ViewModel tests use fakes such as `FakeRepCounter`, `FailingWorkoutStorage` and `TestClock` instead of real storage, sensors or time; storage tests use real temporary files. `AppWiringTests` checks that one unreadable file doesn't affect the others, for example `unreadableExercisesFileDoesNotAffectWorkouts`.
+- Logic with no UI lives in a separate package (`WorkoutCore`), so most tests run on the Mac without a simulator.
+- Releases are semantic-version tags on `main` (`v0.1.0` to `v0.1.3`), each shipped as a TestFlight build.
+- Hard-to-reverse decisions are recorded as ADRs before or while they are built: 22 so far, 7 of them still proposed.
 
 ## Architecture
 
@@ -50,7 +64,7 @@ Views  →  ViewModels  →  Services / Persistence  →  Models
 
 - MVVM, with dependencies pointing one way only. ViewModels never import SwiftUI.
 - Real implementations are created in one place, the composition root in `EpochLiftsApp.swift`, so a new rep source or storage backend needs no changes to views or ViewModels. Tests and previews pass fakes instead.
-- `WorkoutCore`, a local Swift package, holds the models, persistence, rep counting and input parsing, and later the rep-detection code, for both the iOS and watchOS apps. Its tests run on the Mac with `swift test`.
+- `WorkoutCore`, a local Swift package, holds the models, persistence, rep counting and input parsing, so the planned watchOS app can share them. The rep detector will live there too. Its tests run on the Mac with `swift test`.
 - Planned for V0.2: after each set, rep detection runs on the Watch over the whole recording and sends a small count message to the phone. The raw ~100 Hz motion recording transfers separately.
 
 ```
@@ -64,9 +78,9 @@ CoreMotion ~100 Hz
 ## Tech stack
 
 Built:
-- Swift 6 with strict concurrency, SwiftUI, Swift Concurrency (`async`/`await`, `AsyncStream`)
+- Swift 6 with strict concurrency (data races are compile errors), SwiftUI, `async`/`await`, `AsyncStream`
 - Swift Testing unit tests; GitHub Actions CI on pull requests and pushes to main
-- Persistence: Codable JSON files behind a storage protocol (repository pattern)
+- Persistence: versioned JSON files with atomic writes, behind a storage interface (repository pattern)
 
 Planned:
 - watchOS, CoreMotion, HealthKit (`HKWorkoutSession`), WatchConnectivity (V0.2)
