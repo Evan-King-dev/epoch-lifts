@@ -1039,6 +1039,54 @@ struct WorkoutViewModelTests {
         #expect(reloaded.activeWorkout?.totalSets == 1)
     }
 
+    // MARK: - Exercise history
+
+    @Test func editFromHistoryUpdatesRecords() throws {
+        let past = pastWorkout(reps: [5, 8])
+        let viewModel = makeViewModel(storage: InMemoryWorkoutStorage(workouts: [past]))
+        let setID = past.exercises[0].sets[0].id
+
+        viewModel.beginEdit(setID: setID)
+        viewModel.editDraft.weightText = "200"
+        viewModel.editDraft.repsText = "10"
+        viewModel.saveEdit()
+
+        let history = viewModel.exerciseHistory(forTypeID: bench.id)
+        #expect(history.heaviestSet?.set.id == setID)
+        #expect(history.mostRepsSet?.set.id == setID)
+    }
+
+    @Test func deletingOnlySetOfNewestWorkoutMovesLastTimeBack() throws {
+        let older = Workout(
+            startedAt: fixedDate.addingTimeInterval(-86_400),
+            endedAt: fixedDate.addingTimeInterval(-82_800),
+            exercises: [LoggedExercise(exercise: bench, sets: [benchSet(completedAt: fixedDate.addingTimeInterval(-86_000))])]
+        )
+        let newer = pastWorkout(reps: [5])
+        let storage = InMemoryWorkoutStorage(workouts: [older, newer])
+        let viewModel = makeViewModel(storage: storage)
+
+        viewModel.deleteSet(id: newer.exercises[0].sets[0].id)
+
+        let history = viewModel.exerciseHistory(forTypeID: bench.id)
+        #expect(history.sessions.map(\.workoutID) == [older.id])
+        #expect(history.lastSession?.workoutID == older.id)
+        #expect(storage.loadWorkouts().map(\.id) == [older.id])
+    }
+
+    @Test func saveFailureDuringDeleteKeepsDeletionInMemory() throws {
+        let storage = FailingWorkoutStorage()
+        let viewModel = makeViewModel(storage: storage)
+        let setID = try logOneBenchSet(viewModel)
+
+        storage.saveFails = true
+        viewModel.deleteSet(id: setID)
+
+        #expect(viewModel.exerciseHistory(forTypeID: bench.id).sessions.isEmpty)
+        #expect(viewModel.storageErrorMessage != nil)
+        #expect(storage.savedWorkouts?.first?.exercises[0].sets.count == 1)
+    }
+
     // MARK: - Rest timer
 
     @Test func restDurationDefaultsToTwoMinutes() {

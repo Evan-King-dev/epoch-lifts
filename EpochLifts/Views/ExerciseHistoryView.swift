@@ -1,9 +1,9 @@
 import SwiftUI
 import WorkoutCore
 
-/// Read-only history of one exercise type: its personal records, then one section per
-/// workout it was done in, newest first. Reads from the ViewModel on every update, so it
-/// reflects edits and deletes made elsewhere.
+/// History of one exercise type: its personal records, then one section per workout it was
+/// done in, newest first. Tap a set to edit it, swipe to delete it. Everything is derived
+/// from saved workouts on every update (ADR-021), so records and sessions follow each change.
 struct ExerciseHistoryView: View {
     var viewModel: WorkoutViewModel
     let exerciseTypeID: String
@@ -16,6 +16,8 @@ struct ExerciseHistoryView: View {
     var body: some View {
         let history = history
         List {
+            StorageErrorSection(message: viewModel.storageErrorMessage)
+
             if history.sessions.isEmpty {
                 Text("No sets yet.")
             }
@@ -37,7 +39,14 @@ struct ExerciseHistoryView: View {
                         Text("In progress")
                     }
                     ForEach(Array(session.sets.enumerated()), id: \.element.id) { index, set in
-                        Text("Set \(index + 1): \(setText(set))")
+                        Button("Set \(index + 1): \(setText(set))") {
+                            viewModel.beginEdit(setID: set.id)
+                        }
+                        .swipeActions {
+                            Button("Delete", role: .destructive) {
+                                viewModel.deleteSet(id: set.id)
+                            }
+                        }
                     }
                 }
             }
