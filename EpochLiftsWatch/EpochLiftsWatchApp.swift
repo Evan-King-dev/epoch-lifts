@@ -4,7 +4,7 @@ import SwiftUI
 @main struct EpochLiftsWatchApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ExerciseListView()
         }
     }
 }

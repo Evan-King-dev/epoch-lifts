@@ -108,6 +108,7 @@ cd WorkoutCore && swift test
 
 ```
 EpochLifts/            iOS app: views and ViewModels
+EpochLiftsWatch/       watchOS companion app: skeleton screens only
 EpochLiftsTests/       App tests: ViewModel, wiring and formatting (run in the iOS simulator)
 WorkoutCore/           Shared Swift package: models, persistence, rep counting, input parsing; rep detection (planned)
 docs/                  Design notes and decision records

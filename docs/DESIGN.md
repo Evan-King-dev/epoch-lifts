@@ -85,6 +85,7 @@ Dependencies are passed in through `init`. Real implementations are created in o
 - Requires a watchOS target, `HKWorkoutSession` (keeps sensors running when the wrist is lowered) and WatchConnectivity.
 - Measures the wrist, not the bar. Works for lifts held in the hands, less well for leg machines. Velocity is less precise than with a bar sensor.
 - Existing apps already count reps from Watch motion, so the approach is known to work.
+- The Watch app is a companion app, embedded in and shipped with the iOS app, with watchOS 10 as its minimum to match WorkoutCore (ADR-004).
 
 #### ADR-002: MVVM
 
