@@ -25,7 +25,7 @@ How Epoch Lifts is built and why. Each decision is recorded as an Architecture D
 | [019](#adr-019-custom-exercises) | Custom exercises get permanent `custom-` IDs and their own file | Implemented |
 | [020](#adr-020-workout-templates) | Templates get their own file and never share IDs with workouts | Implemented |
 | [021](#adr-021-exercise-stats-are-derived-never-stored) | Exercise stats are derived from saved sets, never stored | Implemented |
-| [022](#adr-022-recording-transfer-and-storage) | The Watch keeps each recording until the phone confirms it is saved | Proposed (V0.2) |
+| [022](#adr-022-recording-transfer-and-storage) | The Watch keeps each recording until the phone confirms it is saved | Accepted (not built yet, V0.2) |
 
 ## 1. Goals and constraints
 
@@ -421,7 +421,7 @@ Exercise catalogue:
 **Decision:**
 - One file per recording, one recording per set, written once and never edited. The file starts with the header's length as an unsigned 32-bit little-endian integer, then the UTF-8 JSON header, then the samples. There is no sample count; it follows from the file length. Labels are kept separately (ADR-022).
 - The header holds facts known when recording: the format version, the recording ID, the optional ID of the set it belongs to (none in recording mode), the exercise ID, the start date as an ISO 8601 UTC string, the nominal sample rate (100 Hz), the axis names and units, the wrist (`left` or `right`) and crown side (`left` or `right`), the Watch model identifier from `hw.machine`, and the app version and build.
-- Header keys: `formatVersion` (starts at 1), `recordingID`, `setID`, `exerciseID`, `startDate`, `sampleRateHz`, `axes`, `wrist`, `crownSide`, `watchModel`, `appVersion`, `appBuild`. `axes` is a list of `{name, unit}` objects, `userAccelerationX` to `rotationRateZ`, with ASCII units `m/s^2` and `rad/s`. IDs are uppercase UUID strings, like `workouts.json`. `setID` and `exerciseID` are left out when there is none; `exerciseID` is always set in stage 1 but optional for later recordings with no exercise picked. The start date has exactly three decimal places (`2026-12-04T15:30:00.123Z`). The JSON is compact with sorted keys and unescaped slashes.
+- Header keys: `formatVersion` (starts at 1), `recordingID`, `setID`, `exerciseID`, `startDate`, `sampleRateHz`, `axes`, `wrist`, `crownSide`, `watchModel`, `appVersion`, `appBuild`. `axes` is a list of `{name, unit}` objects, `userAccelerationX` to `rotationRateZ`, with ASCII units `m/s^2` and `rad/s`. IDs are uppercase UUID strings, like `workouts.json`. `setID` and `exerciseID` are left out when there is none; `exerciseID` is always set in stage 1 but optional for later recordings with no exercise picked. The start date has exactly three decimal places (`2026-12-04T15:30:00.123Z`). The JSON is compact with sorted keys and unescaped slashes. `crownSide` is the side of the Watch the crown is on, as the wearer looks at the screen, as watchOS reports it.
 - The header's `recordingID` is the recording's identity. Only the phone and Watch rely on the `<ID>.bin` file name; other readers never parse it, since copying can rename a file to `<ID> 2.bin`.
 - Labels have their own format version, starting at 1, and the same JSON settings. Keys: `formatVersion`, `recordingID`, `trueReps` (left out after Skip) and `isMessy`.
 - Each sample is a row of little-endian Float32 values: the timestamp in seconds since the recording started, always first and not listed in the header's axes, then 9 axes in header order: user acceleration x, y, z and gravity x, y, z in m/s², and rotation rate x, y, z in rad/s. CoreMotion samples are slightly irregular and sometimes dropped, so real timing is kept per sample rather than derived from the sample rate. Float32 timestamps stay precise to under a millisecond for recordings up to an hour.
@@ -526,7 +526,7 @@ Exercise catalogue:
 
 #### ADR-022: Recording transfer and storage
 
-**Status:** Proposed (V0.2)
+**Status:** Accepted (not built yet, V0.2)
 
 **Context:** Recordings are the test fixtures and the ML dataset, and a lost one can't be recorded again. `transferFile` is queued, the phone app may not be running, and the system deletes a received file as soon as the receive callback returns. In stage 1 the Watch app only records and labels sets; it doesn't log them.
 
@@ -535,10 +535,15 @@ Exercise catalogue:
 - The exercise is picked from the built-in catalogue before Start. After Finish, the true rep count is entered with the crown, before the detected count is shown so it can't anchor the entry, with an optional "messy set" flag for anything outside a normal set (a bumped machine, a seat adjusted mid-set, Finish pressed late). Skip leaves the count empty.
 - A recording stops itself after 10 minutes and is marked messy.
 - Labels (format version, recording ID, true reps or none, messy) are kept in a local file next to the recording on the Watch and sent in the metadata of the recording's `transferFile`, never as a second transfer. A recording that was never labelled is sent with no true reps. The phone saves them as `<id>.labels.json` next to `<id>.bin`.
+- Assembling a recording: time zero is the first sample. Each sample's time is its CoreMotion timestamp minus the first one's, worked out in `Double` and then stored as `Float32`, since the timestamps are too large for `Float32` to keep milliseconds. The start date is when the first sample was delivered, so it is late by the delivery delay, or the Start press if no sample arrives. Samples are stored as given, in arrival order and in the Watch's own axes; readers apply the signs for wrist and crown. The first sample at 600 s or later is rejected and ends the recording (the 10-minute cap). A recording with no samples is still written, labelled and sent. The assembly reads no clock and never the system uptime, a required-reason API the Watch app has no privacy manifest for.
+- Device facts: wrist and crown side are read from the Watch's orientation setting at each Start. The model identifier is stored as `hw.machine` returns it, simulator included.
+- Watch storage: recordings are named from the header's `recordingID` as `<ID>.bin` and `<ID>.labels.json` in one folder. A `.bin` with no labels file is unlabelled; a `.bin` with labels is unconfirmed. A labels file is written once (temporary file, then move, never overwriting) and only next to an existing `.bin`. A recording is queued for transfer only once its labels file exists, so a recording still being labelled is never sent.
 - The phone moves the received file out of the inbox synchronously inside `session(_:didReceive:)`, which runs off the main thread, with no hop to the main actor first. Only the confirmation and UI updates go to the main actor.
 - A recording counts as saved when both `<id>.bin` and `<id>.labels.json` exist. An existing `.bin` is never overwritten; a resend writes only a missing labels file.
 - Once a recording is saved, the phone confirms with `transferUserInfo`, whose queued delivery survives the Watch being out of reach. If the move or save fails, the error is logged and nothing is confirmed.
 - The Watch deletes a recording and its labels file only when the confirmation arrives. On launch it resends every unconfirmed recording that isn't still in `outstandingFileTransfers`.
+- On confirm: the Watch deletes the `.bin` first, then the labels file. A confirm for an ID it no longer has is ignored. A failed delete is logged and the recording is resent later.
+- On launch: before the UI appears and before WatchConnectivity activates, the Watch deletes leftover temporary files and labels files with no `.bin`, then gives any `.bin` with no labels file a Skip labels file (no true reps, not messy), since nothing can be mid-labelling at launch. This runs only at launch. It never deletes a `.bin`, and it leaves files it doesn't recognise alone. Only recordings with both files are ever sent.
 - Both messages carry a `type` (`recording` or `recordingSaved`) and a `version`, separate from the file format versions. An unrecognised message is logged and ignored, and ignored means never confirmed: the phone doesn't confirm an unknown recording message, so the Watch keeps the file and resends it after the phone app updates, and the Watch keeps the file if a `recordingSaved` is unknown.
 - Both devices keep recordings in Application Support, never Documents. The phone keeps them until deleted by hand from a plain recordings list (Share, Delete, and Delete All with a warning that deletion is permanent), and includes them in device backups.
 
@@ -550,7 +555,7 @@ Exercise catalogue:
 - Recordings excluded from backup: smaller backups, but a lost phone loses the dataset.
 - A workout session per set: simpler state, but a start-up delay before every set and the app leaves the screen between sets.
 
-**Consequences:** Recordings use the same confirm-then-delete rule as offline sets (ADR-015), so resending is always safe. The phone's receive code is a synchronous function tested with temporary files. The Watch keeps unconfirmed recordings with no size cap for now. Recordings of logged sets, and when they are deleted, are decided in stage 2.
+**Consequences:** Recordings use the same confirm-then-delete rule as offline sets (ADR-015), so resending is always safe, and a recording is never sent before it is labelled. The phone's receive code is a synchronous function tested with temporary files. The Watch keeps unconfirmed recordings with no size cap for now. Recordings of logged sets, and when they are deleted, are decided in stage 2.
 
 ## 4. Testing
 

@@ -67,3 +67,34 @@ struct RecordingLabelsTests {
         #expect(throws: DecodingError.self) { try RecordingFormat.decodeLabels(Data(text.utf8)) }
     }
 }
+
+// MARK: - Files
+
+struct RecordingLabelsFileTests {
+
+    @Test func writeThenReadBackGivesSameLabels() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let labels = RecordingLabels(recordingID: recordingID, trueReps: 8, isMessy: true)
+        let file = folder.appending(path: "\(recordingID.uuidString).labels.json")
+
+        try RecordingFormat.writeLabels(labels, to: file)
+        #expect(try RecordingFormat.readLabels(from: file) == labels)
+    }
+
+    /// Labels are written once, like recordings: a second write fails, keeps the first file and
+    /// leaves no temporary file behind.
+    @Test func writeNeverReplacesAnExistingFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = RecordingLabels(recordingID: recordingID, trueReps: 8, isMessy: false)
+        let file = folder.appending(path: "labels.json")
+        try RecordingFormat.writeLabels(first, to: file)
+
+        #expect(throws: (any Error).self) {
+            try RecordingFormat.writeLabels(RecordingLabels(recordingID: recordingID, trueReps: nil, isMessy: true), to: file)
+        }
+        #expect(try RecordingFormat.readLabels(from: file) == first)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)) == ["labels.json"])
+    }
+}

@@ -108,25 +108,9 @@ public enum RecordingFormat {
     }
 
     /// Writes a recording file once. Throws if a file is already there: recordings are never
-    /// edited or replaced (ADR-017). Creates the folder if needed.
-    ///
-    /// Writes a temporary file in the same folder, then moves it into place. The move refuses to
-    /// replace an existing file and is a single rename, so a failed write never leaves a partial
-    /// file under the real name. A failed write or move removes the temporary file; only the app
-    /// dying mid-write can leave one behind.
+    /// edited or replaced (ADR-017). Creates the folder if needed. See `writeOnce(_:to:)`.
     public static func write(_ recording: Recording, to fileURL: URL) throws {
-        let data = try encode(recording)
-        let folder = fileURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-
-        let temporaryURL = folder.appending(path: ".\(UUID().uuidString).tmp")
-        do {
-            try data.write(to: temporaryURL)
-            try FileManager.default.moveItem(at: temporaryURL, to: fileURL)
-        } catch {
-            try? FileManager.default.removeItem(at: temporaryURL)
-            throw error
-        }
+        try writeOnce(encode(recording), to: fileURL)
     }
 
     /// Reads a recording file. See `decode(_:)` for the errors.
@@ -152,6 +136,40 @@ public enum RecordingFormat {
             throw RecordingFormatError.newerFormatVersion(version)
         }
         return try decoder.decode(RecordingLabels.self, from: data)
+    }
+
+    /// Writes a labels file once. Throws if a file is already there: labels are never replaced,
+    /// so a later write can't overwrite a real count (ADR-022). Creates the folder if needed.
+    /// See `writeOnce(_:to:)`.
+    public static func writeLabels(_ labels: RecordingLabels, to fileURL: URL) throws {
+        try writeOnce(encodeLabels(labels), to: fileURL)
+    }
+
+    /// Reads a labels file. See `decodeLabels(_:)` for the errors.
+    public static func readLabels(from fileURL: URL) throws -> RecordingLabels {
+        try decodeLabels(Data(contentsOf: fileURL))
+    }
+
+    // MARK: Writing once
+
+    /// Writes `data` to a new file, never replacing one. Creates the folder if needed.
+    ///
+    /// Writes a temporary `.<UUID>.tmp` file in the same folder, then moves it into place. The move
+    /// refuses to replace an existing file and is a single rename, so a failed write never leaves a
+    /// partial file under the real name. A failed write or move removes the temporary file; only
+    /// the app dying mid-write can leave one behind, for the Watch's launch cleanup to delete.
+    private static func writeOnce(_ data: Data, to fileURL: URL) throws {
+        let folder = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let temporaryURL = folder.appending(path: ".\(UUID().uuidString).tmp")
+        do {
+            try data.write(to: temporaryURL)
+            try FileManager.default.moveItem(at: temporaryURL, to: fileURL)
+        } catch {
+            try? FileManager.default.removeItem(at: temporaryURL)
+            throw error
+        }
     }
 
     // MARK: Bytes
