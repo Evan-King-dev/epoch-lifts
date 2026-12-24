@@ -1,21 +1,42 @@
 import SwiftUI
 import WorkoutCore
 
-/// The screen for one exercise's set. Start is disabled until Watch recording is built.
+/// The screen for recording one exercise's set: Start, then Finish, then the result.
 struct SetView: View {
     let exercise: ExerciseType
+    var recorder: SetRecorder
 
     var body: some View {
-        VStack {
+        ScrollView {
             Text(exercise.name)
-            Button("Start") {}
-                .disabled(true)
-            Text("Recording comes in a later update.")
-                .font(.footnote)
+            if recorder.isRecording {
+                Button("Finish") { recorder.finish() }
+            } else {
+                Button("Start") { recorder.start(exerciseID: exercise.id) }
+            }
+            if let message = recorder.stoppedEarlyMessage {
+                Text(message)
+            }
+            switch recorder.state {
+            case .idle:
+                EmptyView()
+            case .recording:
+                Text("Recording")
+            case .saved(let sampleCount):
+                Text("Saved \(sampleCount) samples")
+            case .failed(let message):
+                Text(message)
+            }
         }
+        // Leaving mid-set would hide Finish while the recorder keeps running.
+        .navigationBarBackButtonHidden(recorder.isRecording)
+        .onAppear { recorder.clearResult() }
     }
 }
 
 #Preview {
-    SetView(exercise: ExerciseType.defaults[0])
+    SetView(
+        exercise: ExerciseType.defaults[0],
+        recorder: SetRecorder(recordingFolder: WatchRecordingFolder(folder: .temporaryDirectory))
+    )
 }
