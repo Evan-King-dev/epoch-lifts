@@ -3,13 +3,18 @@ import WorkoutCore
 
 /// The Watch app entry point and its composition root, the Watch counterpart of `EpochLiftsApp`.
 @main struct EpochLiftsWatchApp: App {
-    @State private var recorder = SetRecorder(
-        recordingFolder: WatchRecordingFolder(folder: EpochLiftsWatchApp.recordingsFolder)
-    )
+    @State private var recorder: SetRecorder
+    @State private var visit: GymVisit
+
+    init() {
+        let recorder = SetRecorder(recordingFolder: WatchRecordingFolder(folder: Self.recordingsFolder))
+        _recorder = State(initialValue: recorder)
+        _visit = State(initialValue: GymVisit(onSessionLost: { recorder.saveAfterSessionLost() }))
+    }
 
     var body: some Scene {
         WindowGroup {
-            ExerciseListView(recorder: recorder)
+            VisitView(visit: visit, recorder: recorder)
         }
     }
 

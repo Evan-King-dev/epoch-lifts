@@ -84,6 +84,16 @@ final class SetRecorder {
         }
     }
 
+    /// Saves the set right away when the workout session is lost, without waiting for Finish: watchOS
+    /// can suspend or close the app once the session is gone. Does nothing if no set is recording.
+    func saveAfterSessionLost() {
+        guard isRecording else { return }
+        if stoppedEarlyMessage == nil {
+            stoppedEarlyMessage = "This set stopped early because the workout session ended."
+        }
+        finish()
+    }
+
     /// Clears the last set's result, so one exercise's result isn't shown on another's screen.
     func clearResult() {
         guard !isRecording else { return }

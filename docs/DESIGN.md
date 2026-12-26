@@ -532,6 +532,7 @@ Exercise catalogue:
 
 **Decision:**
 - One `HKWorkoutSession` runs for the whole gym visit, so the app stays in front and motion keeps flowing with the wrist down. Nothing is saved to Health. CoreMotion updates start and stop with each set.
+- A visit starts and ends with buttons (Start Visit, End Visit), so the session is running before the first set and the permission prompt never interrupts one. If permission is denied or the session is lost, the visit stays open with a message and sets can still be recorded. A set in progress when the session is lost is saved immediately, since watchOS can then suspend or close the app.
 - The exercise is picked from the built-in catalogue before Start. After Finish, the true rep count is entered with the crown, before the detected count is shown so it can't anchor the entry, with an optional "messy set" flag for anything outside a normal set (a bumped machine, a seat adjusted mid-set, Finish pressed late). Skip leaves the count empty.
 - A recording stops itself after 10 minutes and is marked messy.
 - Labels (format version, recording ID, true reps or none, messy) are kept in a local file next to the recording on the Watch and sent in the metadata of the recording's `transferFile`, never as a second transfer. A recording that was never labelled is sent with no true reps. The phone saves them as `<id>.labels.json` next to `<id>.bin`.
@@ -554,6 +555,7 @@ Exercise catalogue:
 - Labels entered on the Mac afterwards: no Watch UI, but counts are remembered hours later instead of seconds.
 - Recordings excluded from backup: smaller backups, but a lost phone loses the dataset.
 - A workout session per set: simpler state, but a start-up delay before every set and the app leaves the screen between sets.
+- A visit that starts with the first set and ends after an idle time: no extra taps and nothing to forget, but a wrist lowered right after the first Start could leave a gap in that recording. A forgotten End Visit only costs battery.
 
 **Consequences:** Recordings use the same confirm-then-delete rule as offline sets (ADR-015), so resending is always safe, and a recording is never sent before it is labelled. The phone's receive code is a synchronous function tested with temporary files. The Watch keeps unconfirmed recordings with no size cap for now. Recordings of logged sets, and when they are deleted, are decided in stage 2.
 
