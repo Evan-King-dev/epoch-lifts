@@ -19,7 +19,8 @@ Working now (v0.1.3 on TestFlight):
 - Exercise history: past sessions, "last time" while logging, heaviest set and most reps
 
 Next, V0.2 (Apple Watch):
-- Raw motion recording on the Watch, and replay for testing and ML datasets
+- Raw motion recording on the Watch, labelled with the real rep count after each set (built, not in a release yet)
+- Sending recordings to the phone, and replay for testing and ML datasets
 - Rep counting from wrist motion (CoreMotion)
 - Range-of-motion validation, so partial reps don't count
 
@@ -40,7 +41,7 @@ Built:
 - Interface-based design and dependency injection. Rep counting, storage and rest alerts sit behind interfaces (`RepCountingService`, `WorkoutStorage`, `RestAlert`) that are passed in through initializers and wired in one composition root. Manual counting uses `RepCountingService` today, and the Watch and replay counters will plug into the same interface with no UI changes (ADR-009).
 - Schema versioning and data integrity. Each saved JSON file carries a `formatVersion`. A corrupt file, or one written by a newer version, is rejected and left untouched, and saving turns off for that file only, so a bad read never overwrites saved history. Writes are atomic. Each of the three files has `corruptFileThrowsAndIsLeftUnchanged`, `newerFormatVersionThrowsAndIsLeftUnchanged` and `failedSaveLeavesOldFileUnchanged` tests (ADR-008).
 - Derived data instead of caches. Personal records and exercise history are computed from saved sets each time they are shown, so an edit or delete can't leave a stale record (`recordsUpdateAfterAnEdit`, `recordsAndSessionsUpdateAfterADelete`; ADR-021).
-- A documented binary format for sensor recordings: a length-prefixed JSON header, then little-endian Float32 samples. The reader rejects damaged files and files from newer versions rather than guessing. A committed golden file with known bit patterns fails a test on any accidental format change, and a separate Python reader checks the same file independently of the Swift code. The Watch recorder that writes these files is planned (ADR-017).
+- A documented binary format for sensor recordings: a length-prefixed JSON header, then little-endian Float32 samples. The reader rejects damaged files and files from newer versions rather than guessing. A committed golden file with known bit patterns fails a test on any accidental format change, and a separate Python reader checks the same file independently of the Swift code. The Watch app records these files during a set (ADR-017).
 
 Designed, not built yet (V0.2):
 - Reliable delivery between two devices. The Watch keeps each set and recording until the phone confirms it is saved, and resends otherwise (at-least-once delivery). Resends are idempotent: the phone ignores set IDs it has already received and never overwrites a saved recording. Messages carry a type and a version, and an unrecognised message is never confirmed, so the Watch keeps the data until the phone app is updated (ADR-015, ADR-022).
@@ -64,7 +65,7 @@ Views  →  ViewModels  →  Services / Persistence  →  Models
 
 - MVVM, with dependencies pointing one way only. ViewModels never import SwiftUI.
 - Real implementations are created in one place, the composition root in `EpochLiftsApp.swift`, so a new rep source or storage backend needs no changes to views or ViewModels. Tests and previews pass fakes instead.
-- `WorkoutCore`, a local Swift package, holds the models, persistence, rep counting and input parsing, so the planned watchOS app can share them. The rep detector will live there too. Its tests run on the Mac with `swift test`.
+- `WorkoutCore`, a local Swift package, holds the models, persistence, rep counting and input parsing, so the iOS and watchOS apps share them. The rep detector will live there too. Its tests run on the Mac with `swift test`.
 - Planned for V0.2: after each set, rep detection runs on the Watch over the whole recording and sends a small count message to the phone. The raw ~100 Hz motion recording transfers separately.
 
 ```
@@ -81,9 +82,10 @@ Built:
 - Swift 6 with strict concurrency (data races are compile errors), SwiftUI, `async`/`await`, `AsyncStream`
 - Swift Testing unit tests; GitHub Actions CI on pull requests and pushes to main
 - Persistence: versioned JSON files with atomic writes, behind a storage interface (repository pattern)
+- watchOS app: CoreMotion for motion data, HealthKit (`HKWorkoutSession`) to keep recording with the wrist down
 
 Planned:
-- watchOS, CoreMotion, HealthKit (`HKWorkoutSession`), WatchConnectivity (V0.2)
+- WatchConnectivity (V0.2)
 - Python for prototyping the rep detector (V0.2); Core ML, Create ML and scikit-learn for rep-quality models (V0.3)
 
 ## Getting started
@@ -108,7 +110,7 @@ cd WorkoutCore && swift test
 
 ```
 EpochLifts/            iOS app: views and ViewModels
-EpochLiftsWatch/       watchOS companion app: skeleton screens only
+EpochLiftsWatch/       watchOS companion app: records and labels each set's motion
 EpochLiftsTests/       App tests: ViewModel, wiring and formatting (run in the iOS simulator)
 WorkoutCore/           Shared Swift package: models, persistence, rep counting, input parsing; rep detection (planned)
 docs/                  Design notes and decision records
