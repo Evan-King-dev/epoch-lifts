@@ -101,8 +101,11 @@ final class GymVisit: NSObject {
 
     /// Handles a session that stopped without `end()`. A failure is reported twice, as an error and
     /// then as a state change; the second is ignored because `session` is already `nil`.
+    ///
+    /// Only a visit that is starting or open can lose its session. While permission is being asked,
+    /// `session` is still the previous visit's, whose "ended" can arrive late.
     private func sessionStopped(_ stoppedSession: HKWorkoutSession, reason: String) {
-        guard stoppedSession === session, state != .notStarted else { return }
+        guard stoppedSession === session, state == .starting || state == .open else { return }
         openWithoutSession(reason: reason)
         onSessionLost()
     }
