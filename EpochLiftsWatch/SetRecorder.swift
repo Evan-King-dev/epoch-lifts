@@ -5,28 +5,42 @@ import os
 import WatchKit
 import WorkoutCore
 
-/// Records one set's wrist motion at a time and saves it on the Watch (ADR-022). The set
-/// screen's ViewModel.
+/// Records one set's wrist motion at a time, then saves it and its labels on the Watch (ADR-022).
+/// The set screen's ViewModel.
+///
+/// A set stays here until its recording and labels are saved or the lifter discards it, and no
+/// new set can start before then.
 ///
 /// One instance lives for the whole app, since an app should have only one `CMMotionManager`.
 @MainActor
 @Observable
 final class SetRecorder {
 
-    /// Where the current set is between Start and its saved file.
+    /// Where the current set is between Start and its saved files.
     enum State: Equatable {
         case idle
         case recording
+        /// The recording is saved and waits for the rep count.
+        case needsLabels(startsMessy: Bool)
+        case recordingNotSaved(message: String)
+        case labelsNotSaved(message: String)
         case saved(sampleCount: Int)
-        case failed(message: String)
+        /// Recording couldn't start, so there is no set to keep.
+        case couldNotStart(message: String)
     }
 
     private(set) var state: State = .idle
 
-    /// Why samples stopped arriving before Finish, or `nil`. The samples so far can still be saved.
+    /// Why the set ended before Finish was pressed, or `nil`. Such a set starts as messy.
     private(set) var stoppedEarlyMessage: String?
 
     var isRecording: Bool { state == .recording }
+
+    /// Whether a set is being recorded, or is finished but not fully saved.
+    var hasOpenSet: Bool { isRecording || finishedSet != nil }
+
+    /// The finished set until it is saved or discarded.
+    private var finishedSet: FinishedSet?
 
     /// The set being recorded. Not observed: it changes 100 times a second and no view shows it.
     @ObservationIgnored private var draft: RecordingDraft?
@@ -40,13 +54,14 @@ final class SetRecorder {
         self.recordingFolder = recordingFolder
     }
 
-    /// Starts recording a set of the given exercise. Does nothing if a set is already recording.
+    /// Starts recording a set of the given exercise. Does nothing while another set is
+    /// recording or not fully saved, so that set is never replaced.
     func start(exerciseID: String) {
-        guard !isRecording else { return }
+        guard !hasOpenSet else { return }
         stoppedEarlyMessage = nil
 
         guard motionManager.isDeviceMotionAvailable else {
-            state = .failed(message: "Motion data isn't available on this device.")
+            state = .couldNotStart(message: "Motion data isn't available on this device.")
             return
         }
 
@@ -69,40 +84,77 @@ final class SetRecorder {
     }
 
     /// Stops recording and saves the set, even if no samples arrived. Does nothing if no set is
-    /// recording. If saving fails, the error is shown and the recording is not kept.
+    /// recording. If saving fails, the set is kept for `tryAgain()`.
     func finish() {
         guard isRecording, let recording = draft?.recording else { return }
         motionManager.stopDeviceMotionUpdates()
         draft = nil
+        finishedSet = FinishedSet(recording: recording, startsMessy: stoppedEarlyMessage != nil)
+        saveFinishedSet()
+    }
 
-        do {
-            try recordingFolder.saveRecording(recording)
-            state = .saved(sampleCount: recording.samples.count)
-        } catch {
-            logger.error("Saving a recording failed: \(String(describing: error), privacy: .public)")
-            state = .failed(message: "The recording couldn't be saved: \(error.localizedDescription)")
-        }
+    /// Saves what the lifter entered after the set. `trueReps` is `nil` for Skip.
+    /// If saving fails, the labels are kept for `tryAgain()`.
+    func saveLabels(trueReps: Int?, isMessy: Bool) {
+        finishedSet?.enterLabels(trueReps: trueReps, isMessy: isMessy)
+        saveFinishedSet()
+    }
+
+    /// Repeats the save that failed.
+    func tryAgain() {
+        saveFinishedSet()
+    }
+
+    /// Gives up on what couldn't be saved. If the recording is already on the Watch it stays, and
+    /// the next launch marks it as skipped (`WatchRecordingFolder.cleanUpAtLaunch()`).
+    func discard() {
+        guard finishedSet != nil else { return }
+        logger.notice("An unsaved set was discarded")
+        finishedSet = nil
+        clearResult()
     }
 
     /// Saves the set right away when the workout session is lost, without waiting for Finish: watchOS
     /// can suspend or close the app once the session is gone. Does nothing if no set is recording.
     func saveAfterSessionLost() {
         guard isRecording else { return }
-        if stoppedEarlyMessage == nil {
-            stoppedEarlyMessage = "This set stopped early because the workout session ended."
+        stopEarly(message: "This set stopped early because the workout session ended.")
+    }
+
+    /// Saves the part of the finished set that isn't saved yet, and shows what is needed next.
+    private func saveFinishedSet() {
+        guard var set = finishedSet else { return }
+        var message = ""
+        do {
+            try set.save(in: recordingFolder)
+        } catch {
+            logger.error("Saving a set failed: \(String(describing: error), privacy: .public)")
+            message = error.localizedDescription
         }
-        finish()
+
+        switch set.step {
+        case .recordingNotSaved:
+            state = .recordingNotSaved(message: "The recording couldn't be saved: \(message)")
+        case .needsLabels:
+            state = .needsLabels(startsMessy: set.startsMessy)
+        case .labelsNotSaved:
+            state = .labelsNotSaved(message: "The rep count couldn't be saved: \(message)")
+        case .saved:
+            state = .saved(sampleCount: set.sampleCount)
+        }
+        finishedSet = set.step == .saved ? nil : set
     }
 
     /// Clears the last set's result, so one exercise's result isn't shown on another's screen.
+    /// Does nothing while a set is recording or not fully saved.
     func clearResult() {
-        guard !isRecording else { return }
+        guard !hasOpenSet else { return }
         state = .idle
         stoppedEarlyMessage = nil
     }
 
-    /// Adds one CoreMotion sample to the draft, and stops motion updates on an error or at the
-    /// draft's time limit.
+    /// Adds one CoreMotion sample to the draft, and ends the set on an error or at the draft's
+    /// time limit.
     private func receive(_ motion: CMDeviceMotion?, error: (any Error)?) {
         guard isRecording else { return }
 
@@ -119,9 +171,10 @@ final class SetRecorder {
         }
     }
 
+    /// Ends the set without waiting for Finish, so its samples are saved while the app is running.
     private func stopEarly(message: String) {
-        motionManager.stopDeviceMotionUpdates()
         stoppedEarlyMessage = message
+        finish()
     }
 
     /// Reads the wrist, crown side, model and app version from the system.

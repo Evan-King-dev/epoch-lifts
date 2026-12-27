@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import WorkoutCore
 
@@ -7,7 +8,15 @@ import WorkoutCore
     @State private var visit: GymVisit
 
     init() {
-        let recorder = SetRecorder(recordingFolder: WatchRecordingFolder(folder: Self.recordingsFolder))
+        let recordingFolder = WatchRecordingFolder(folder: Self.recordingsFolder)
+        // Before any screen exists: cleanup marks every unlabelled recording as skipped, so it must
+        // never run while a set is being labelled (ADR-022).
+        let logger = Logger(subsystem: "EpochLifts", category: "LaunchCleanup")
+        for error in recordingFolder.cleanUpAtLaunch() {
+            logger.error("Launch cleanup failed: \(String(describing: error), privacy: .public)")
+        }
+
+        let recorder = SetRecorder(recordingFolder: recordingFolder)
         _recorder = State(initialValue: recorder)
         _visit = State(initialValue: GymVisit(onSessionLost: { recorder.saveAfterSessionLost() }))
     }
