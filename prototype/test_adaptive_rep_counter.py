@@ -134,6 +134,13 @@ class PressTests(unittest.TestCase):
     def test_one_rep(self):
         self.assert_count(press_set(press_reps(1, 2.0, 4)), 1)
 
+    def test_one_rep_between_an_unrack_bump_and_a_tiny_bump(self):
+        """The tiny bump must not lower the typical height so far that the unrack bump counts."""
+        unrack = press_reps(1, 1.5, 1.8)
+        tiny_bump = press_reps(1, 1.5, 0.8)
+        self.assert_count(press_set(np.concatenate(
+            [unrack, still(1), press_reps(1, 2.0, 6), still(1), tiny_bump])), 1)
+
     def test_rep_times_are_the_spikes_in_seconds_from_the_start(self):
         result = count_press_reps(press_set(press_reps(5, 2.0, 4), rest=3.0))
         expected = [3 + 2 * rep + 1.5 for rep in range(5)]

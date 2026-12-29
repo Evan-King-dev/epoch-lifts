@@ -34,10 +34,10 @@ class AdaptiveCounterSettings:
 
     # Press: picking the peaks
     min_spacing_in_reps: float = 0.6
-    min_share_of_typical_peak: float = 0.5  # Typical is the median of the 3 tallest kept.
+    min_share_of_typical_peak: float = 0.5  # Typical: median of the 3 tallest.
     fallback_spacing_seconds: float = 1.0  # Used when there is no clear rep length.
     fallback_share_of_tallest_peak: float = 0.5
-    min_tallest_peak: float = 1.0  # m/s^2
+    min_tallest_peak: float = 1.0  # m/s^2. Lower peaks don't count towards typical either.
 
     # Elbow bend and arm raise
     angle_cutoff_hz: float = 2.0
@@ -87,14 +87,15 @@ def count_press_reps(samples, settings=SETTINGS):
     rep_seconds, score = repetition_seconds(signal, rate, settings)
     if score >= settings.min_repetition_score:
         kept = _spaced_peaks(signal, peaks, settings.min_spacing_in_reps * rep_seconds * rate)
-        typical_height = np.median(signal[kept[:3]])
+        # Tiny bumps would drag the typical height down in a set of one or two reps. The tallest
+        # peak always passes, so there is at least one to take the median of.
+        tall_enough = [peak for peak in kept if signal[peak] >= settings.min_tallest_peak]
+        typical_height = np.median(signal[tall_enough[:3]])
         min_height = settings.min_share_of_typical_peak * typical_height
     else:
         kept = _spaced_peaks(signal, peaks, settings.fallback_spacing_seconds * rate)
         min_height = settings.fallback_share_of_tallest_peak * signal[kept[0]]
 
-    # A spike is above average, even in a set with too few peaks for a sensible typical height.
-    min_height = max(min_height, 0)
     reps = sorted(start + peak for peak in kept if signal[peak] >= min_height)
     return RepCount(rep_times=_times(samples, reps))
 
