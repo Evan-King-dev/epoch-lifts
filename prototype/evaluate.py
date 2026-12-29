@@ -24,6 +24,9 @@ PRESS_EXERCISE_IDS = {
     "machine-shoulder-press",
 }
 
+# (wrist, crown side). PRESS_SETTINGS only fits this one: another setup can flip the sign of X.
+WATCH_SETUP = ("left", "right")
+
 # PRESS_SETTINGS was picked by looking at these sets, so they can't show how accurate it is.
 TUNING_RECORDING_IDS = {
     uuid.UUID("90371164-E6A8-43D4-9CAE-84A7DF7E1491"),
@@ -37,12 +40,11 @@ READ_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
 @dataclass(frozen=True)
 class PressSet:
-    """One usable set: a press with a real count that isn't messy."""
+    """One usable set: a press in WATCH_SETUP with a real count that isn't messy."""
 
     recording_id: uuid.UUID
     exercise: str
     real_reps: int
-    watch_setup: tuple  # (wrist, crown side), which together decide the sign of X.
     samples: np.ndarray
 
 
@@ -50,6 +52,7 @@ class PressSet:
 class Result:
     """A set's real count next to the counted one."""
 
+    recording_id: uuid.UUID
     exercise: str
     real: int
     counted: int
@@ -78,6 +81,8 @@ def load_press_sets(folder):
         labels = labels_by_id.get(recording_id)
         if recording_id in seen:
             left_out["duplicate copy"] += 1
+        elif watch_setup != WATCH_SETUP:
+            left_out["different Watch setup"] += 1
         elif exercise not in PRESS_EXERCISE_IDS:
             left_out["not a press"] += 1
         elif labels is None:
@@ -87,7 +92,7 @@ def load_press_sets(folder):
         elif labels.get("trueReps") is None:
             left_out["no real count"] += 1
         else:
-            sets.append(PressSet(recording_id, exercise, labels["trueReps"], watch_setup, samples))
+            sets.append(PressSet(recording_id, exercise, labels["trueReps"], samples))
         seen.add(recording_id)
 
     return sets, left_out
@@ -120,40 +125,43 @@ def report(sets, left_out, count=count_press_reps):
     """Returns the printed report. Tuning sets are listed apart and never enter an accuracy total."""
     tuning, test = [], []
     for press_set in sets:
-        result = Result(press_set.exercise, press_set.real_reps, count(press_set.samples))
+        result = Result(press_set.recording_id, press_set.exercise, press_set.real_reps,
+                        count(press_set.samples))
         (tuning if press_set.recording_id in TUNING_RECORDING_IDS else test).append(result)
 
     lines = ["Test sets"]
     lines += _table(test)
-    lines += ["", "Exact matches by exercise"]
+    lines += ["", "Totals by exercise"]
     for exercise in sorted({result.exercise for result in test}):
-        lines.append(f"  {exercise}: {_exact([r for r in test if r.exercise == exercise])}")
-    lines.append(f"  Total: {_exact(test)}")
+        lines.append(f"  {exercise}: {_accuracy([r for r in test if r.exercise == exercise])}")
+    lines.append(f"  Total: {_accuracy(test)}")
 
     lines += ["", "Tuning sets (used to pick the settings, not in the totals)"]
     lines += _table(tuning)
 
     lines += ["", f"Left out: {left_out.total()}"]
     lines += [f"  {reason}: {number}" for reason, number in sorted(left_out.items())]
-
-    setups = sorted({press_set.watch_setup for press_set in sets})
-    if len(setups) > 1:
-        names = ", ".join(f"{wrist} wrist with {crown} crown" for wrist, crown in setups)
-        lines += ["", f"Warning: mixed Watch setups ({names}). X can have the opposite sign."]
     return "\n".join(lines)
 
 
 def _table(results):
     if not results:
         return ["  none"]
-    lines = [f"  {'exercise':<24}{'real':>6}{'counted':>9}{'error':>7}"]
+    lines = [f"  {'recording':<11}{'exercise':<24}{'real':>6}{'counted':>9}{'error':>7}"]
     for r in sorted(results, key=lambda result: result.exercise):
-        lines.append(f"  {r.exercise:<24}{r.real:>6}{r.counted:>9}{r.error:>+7}")
+        short_id = str(r.recording_id).upper()[:8]  # Uppercase, like the file names.
+        lines.append(f"  {short_id:<11}{r.exercise:<24}{r.real:>6}{r.counted:>9}{r.error:>+7}")
     return lines
 
 
-def _exact(results):
-    return f"{sum(result.error == 0 for result in results)} of {len(results)}"
+def _accuracy(results):
+    if not results:
+        return "no sets"
+    errors = [abs(result.error) for result in results]
+    exact = sum(error == 0 for error in errors)
+    within_one = sum(error <= 1 for error in errors)
+    return (f"{exact} of {len(errors)} exact, {within_one} of {len(errors)} within one rep, "
+            f"mean absolute error {sum(errors) / len(errors):.2f}")
 
 
 def main(argv):

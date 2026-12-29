@@ -28,13 +28,13 @@ class EvaluateTests(unittest.TestCase):
         self.folder = Path(folder.name)
 
     def add_set(self, exercise="bench-press", reps=8, messy=False, labelled=True,
-                recording_id=None, wrist="left", name=None):
+                recording_id=None, wrist="left", crown="right", name=None):
         """Writes one recording, with `reps=None` meaning the count was skipped. Returns its ID."""
         recording_id = recording_id or uuid.uuid4()
         name = name or str(recording_id).upper()
         header = json.dumps({
             "formatVersion": 1, "recordingID": str(recording_id), "exerciseID": exercise,
-            "axes": AXES, "wrist": wrist, "crownSide": "right",
+            "axes": AXES, "wrist": wrist, "crownSide": crown,
         }).encode()
         samples = np.zeros(3, dtype=SAMPLE_DTYPE).tobytes()
         (self.folder / f"{name}.bin").write_bytes(struct.pack("<I", len(header)) + header + samples)
@@ -92,28 +92,53 @@ class EvaluateTests(unittest.TestCase):
 
     def test_totals_are_per_exercise_and_overall(self):
         self.add_set(reps=8)
-        self.add_set(reps=10)
+        self.add_set(reps=9)
+        self.add_set(reps=11)
         self.add_set(exercise="machine-shoulder-press", reps=8)
         text = self.report_counting(8)
-        self.assertIn("  bench-press: 1 of 2\n", text)
-        self.assertIn("  machine-shoulder-press: 1 of 1\n", text)
-        self.assertIn("  Total: 2 of 3\n", text)
-        self.assertRegex(text, r"bench-press +10 +8 +-2\n")
+        self.assertIn("  bench-press: 1 of 3 exact, 2 of 3 within one rep, "
+                      "mean absolute error 1.33\n", text)
+        self.assertIn("  machine-shoulder-press: 1 of 1 exact, 1 of 1 within one rep, "
+                      "mean absolute error 0.00\n", text)
+        self.assertIn("  Total: 2 of 4 exact, 3 of 4 within one rep, "
+                      "mean absolute error 1.00\n", text)
+
+    def test_over_and_undercounts_do_not_cancel_out(self):
+        self.add_set(reps=6)
+        self.add_set(reps=10)
+        self.assertIn("  Total: 0 of 2 exact, 0 of 2 within one rep, mean absolute error 2.00\n",
+                      self.report_counting(8))
+
+    def test_tables_show_the_start_of_the_recording_id(self):
+        test_id = self.add_set(reps=10)
+        tuning_id = min(TUNING_RECORDING_IDS)
+        self.add_set(reps=8, recording_id=tuning_id)
+        text = self.report_counting(8)
+        self.assertRegex(text, rf"\n  {str(test_id)[:8].upper()} +bench-press +10 +8 +-2\n")
+        self.assertRegex(text, rf"\n  {str(tuning_id)[:8].upper()} +bench-press +8 +8 +\+0\n")
 
     def test_tuning_sets_are_listed_but_never_in_the_totals(self):
         self.add_set(reps=10)
         for recording_id in TUNING_RECORDING_IDS:
             self.add_set(reps=8, recording_id=recording_id)
         test_part, tuning_part = self.report_counting(8).split("Tuning sets")
-        self.assertIn("  bench-press: 0 of 1\n", test_part)
-        self.assertIn("  Total: 0 of 1\n", test_part)
+        accuracy = "0 of 1 exact, 0 of 1 within one rep, mean absolute error 2.00\n"
+        self.assertIn(f"  bench-press: {accuracy}", test_part)
+        self.assertIn(f"  Total: {accuracy}", test_part)
         self.assertEqual(tuning_part.count("bench-press"), len(TUNING_RECORDING_IDS))
 
-    def test_mixed_watch_setups_give_a_warning(self):
-        self.add_set(wrist="left")
-        self.assertNotIn("Warning", self.report_counting(8))
-        self.add_set(wrist="right")
-        self.assertIn("mixed Watch setups", self.report_counting(8))
+    def test_only_tuning_sets_leaves_the_total_empty(self):
+        self.add_set(recording_id=min(TUNING_RECORDING_IDS))
+        self.assertIn("  Total: no sets\n", self.report_counting(8))
+
+    def test_other_watch_setups_are_left_out(self):
+        kept = self.add_set(wrist="left", crown="right")
+        self.add_set(wrist="left", crown="left")
+        self.add_set(wrist="right", crown="right")
+        self.add_set(wrist="right", crown="left")
+        sets, left_out = load_press_sets(self.folder)
+        self.assertEqual([press_set.recording_id for press_set in sets], [kept])
+        self.assertEqual(left_out, Counter({"different Watch setup": 3}))
 
 
 if __name__ == "__main__":
