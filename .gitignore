@@ -68,3 +68,7 @@ DerivedData/
 # Python (prototype/)
 .venv/
 __pycache__/
+
+# Recordings and their labels stay out of the public repo (ADR-013)
+prototype/**/*.bin
+prototype/**/*.labels.json
