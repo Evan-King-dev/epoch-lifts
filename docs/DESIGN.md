@@ -16,7 +16,7 @@ How Epoch Lifts is built and why. Each decision is recorded as an Architecture D
 | [010](#adr-010-rep-events-carry-metrics) | Rep events carry optional per-rep metrics | Implemented |
 | [011](#adr-011-workout-viewmodel-and-set-input) | Set flow in `WorkoutViewModel`; parsing and history rules in `WorkoutCore` | Implemented |
 | [012](#adr-012-rep-detection-on-the-watch-after-the-set) | Rep detection runs once on the Watch, after the set, over the whole recording | Proposed (V0.2) |
-| [013](#adr-013-fixture-tests-python-prototype-and-replay-counter) | The detector is prototyped in Python and checked in Swift against recorded fixtures | Proposed (V0.2) |
+| [013](#adr-013-fixture-tests-python-prototype-and-replay-counter) | The detector is prototyped in Python and checked in Swift against recorded fixtures | Accepted (not built yet, V0.2) |
 | [014](#adr-014-signal-processing-for-counting-ml-for-quality) | Signal processing counts reps; small personal ML models judge rep quality | Proposed (V0.3) |
 | [015](#adr-015-the-phone-owns-workout-history) | The phone owns workout history; the Watch keeps only undelivered sets | Proposed (V0.2) |
 | [016](#adr-016-rep-counter-chosen-per-set) | The composition root picks the rep counter for each set | Proposed (V0.2) |
@@ -309,7 +309,7 @@ struct RepEvent: Sendable {
 
 #### ADR-013: Fixture tests, Python prototype and replay counter
 
-**Status:** Proposed (V0.2)
+**Status:** Accepted (not built yet, V0.2)
 
 **Context:** The simulators provide no motion data, and testing at the gym is slow. The detector is easiest to explore with plots in Python, but ships in Swift.
 
