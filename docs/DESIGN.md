@@ -294,11 +294,14 @@ struct RepEvent: Sendable {
 - Rep detection is a pure function in `WorkoutCore` from a whole recording and a `RepDetectionSettings` value (filter cutoff, minimum rep duration, thresholds, with defaults) to the detected reps. It runs once, after Finish, so it may use zero-phase (forward and backward) filtering.
 - It runs on the Watch. The Watch sends the count and its `RepEvent`s as a small message; the recording file follows separately (ADR-022). The phone can run the same function on the file later.
 - The Watch's count fills the phone's reps box, which has the final say (ADR-015). If the phone is unreachable, the Watch keeps the set and syncs later.
-- One general detector. Settings per movement pattern are added only when a fixture fails with the defaults.
+- The exercise's movement path picks the signal: forearm acceleration for presses, forearm angle for elbow bends and arm raises. No signal has been picked for the other paths yet.
+- Thresholds scale to each set. For presses, the minimum spacing between peaks comes from the set's own rep length.
 - A live count during the set may come later as a separate, display-only estimate. It never decides the saved count.
 
 **Alternatives:**
 - Live detection on the Watch, sending `RepEvent`s during the set (the earlier version of this decision): a count while lifting, but backward-looking filters only, harder to tune and test, and two code paths for the final count.
+- One general detector for every exercise (the earlier version of this decision): less code, but a press keeps the forearm at nearly the same angle, while a curl or raise shows up most clearly in that angle, so no single signal suits both.
+- Fixed thresholds and spacing: simpler, but they fail when a set is lighter, heavier, faster or slower than the ones used for tuning.
 - Detection on the phone from the transferred file: one place to run and update it, but the count waits for the file transfer, and offline sets arrive with no count.
 
 **Consequences:**
@@ -306,6 +309,7 @@ struct RepEvent: Sendable {
 - All of a set's `RepEvent`s arrive at Finish (ADR-010).
 - Per-rep metrics can be derived from a recording whenever they are needed, so the direction is that metrics are never stored in `workouts.json`. Deleting a recording then loses its metrics, so the deletion policy for recordings of logged sets is decided together with this in stage 2.
 - Detection code runs on both platforms (ADR-005).
+- Detection needs to know the exercise, and each new movement path needs its own signal and labelled recordings.
 
 #### ADR-013: Fixture tests, Python prototype and replay counter
 
@@ -316,7 +320,8 @@ struct RepEvent: Sendable {
 **Decision:**
 - Regression tests call the detection function directly on recorded samples and check the result, with no counter or app involved.
 - About 10 short labelled recordings, at most 2 MB in total, are committed as fixtures under `WorkoutCore/Tests/WorkoutCoreTests/Fixtures/`. The full dataset stays outside the repository.
-- The detector is prototyped in Python first, in `prototype/` (data paths ignored by git). It uses only steps that are short to write in Swift: Butterworth biquads run forwards and backwards, simple edge padding, thresholds and a minimum spacing between peaks. No library shortcuts with hidden behaviour.
+- The detector is prototyped in Python first, in `prototype/` (data paths ignored by git). The prototype is built; the Swift detector, its fixtures and `ReplayRepCounter` are not.
+- The prototype uses only steps that are short to write in Swift: Butterworth biquads run forwards and backwards, simple edge padding, autocorrelation to find a press set's rep length, peak spacing based on that length, and thresholds scaled to the set (ADR-012). No library shortcuts with hidden behaviour.
 - Python writes each fixture's expected count and rep times. Swift tests check the count exactly and rep times within a tolerance, not the filtered signal sample by sample.
 - `ReplayRepCounter` is a thin wrapper that plays a recording through the same detection function and `RepCountingService`, for demos and work in the simulator.
 
