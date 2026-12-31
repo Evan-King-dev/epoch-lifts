@@ -21,7 +21,7 @@ Working now (v0.1.3 on TestFlight):
 Next, V0.2 (Apple Watch):
 - Raw motion recording on the Watch, labelled with the real rep count after each set (built, not in a release yet)
 - Sending recordings to the phone, and replay for testing and ML datasets
-- Rep counting from wrist motion (CoreMotion)
+- Rep counting from wrist motion (Python prototype built, [results below](#counting-reps-from-motion); not in the Watch app yet)
 - Range-of-motion validation, so partial reps don't count
 
 Later:
@@ -33,6 +33,24 @@ The UI is deliberately unstyled (standard `Form`, `List` and `Button`) until eve
 
 Versions and planned features are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## Counting reps from motion
+
+The Watch app records a set's motion, and a Python prototype counts the reps from the recording. It cuts off the movement before and after the set, filters out the shaking, works out how long one rep takes, then counts the peaks that are tall enough and far enough apart for that set.
+
+![Two charts of one bench press set. The top shows raw acceleration, with the parts before and after the set shaded. The bottom shows the filtered signal with 11 counted peaks numbered.](docs/images/rep-counter.png)
+
+*An 11-rep bench press set, counted correctly. This set was used for tuning, so it shows how the counter works, not how accurate it is.*
+
+Results on sets that were not used for tuning:
+
+| Sets | Counter | Exact | Within one rep |
+|---|---|---|---|
+| 8 bench press | First version, fixed thresholds | 0 of 8 | 1 of 8 |
+| 8 bench press | Adapts to each set | 7 of 8 | 8 of 8 |
+| 3 others: curl, pushdown, lateral raise | Adapts to each set | 3 of 3 | 3 of 3 |
+
+This is a small test: one lifter on one day. The counter runs in Python on a Mac and isn't in the Watch app yet; the Swift version is next.
+
 ## Design decisions
 
 Each decision is an ADR in [docs/DESIGN.md](docs/DESIGN.md), with the alternatives considered and the trade-offs accepted.
@@ -42,12 +60,13 @@ Built:
 - Schema versioning and data integrity. Each saved JSON file carries a `formatVersion`. A corrupt file, or one written by a newer version, is rejected and left untouched, and saving turns off for that file only, so a bad read never overwrites saved history. Writes are atomic. Each of the three files has `corruptFileThrowsAndIsLeftUnchanged`, `newerFormatVersionThrowsAndIsLeftUnchanged` and `failedSaveLeavesOldFileUnchanged` tests (ADR-008).
 - Derived data instead of caches. Personal records and exercise history are computed from saved sets each time they are shown, so an edit or delete can't leave a stale record (`recordsUpdateAfterAnEdit`, `recordsAndSessionsUpdateAfterADelete`; ADR-021).
 - A documented binary format for sensor recordings: a length-prefixed JSON header, then little-endian Float32 samples. The reader rejects damaged files and files from newer versions rather than guessing. A committed golden file with known bit patterns fails a test on any accidental format change, and a separate Python reader checks the same file independently of the Swift code. The Watch app records these files during a set (ADR-017).
+- A rep counter prototyped in Python before it is written in Swift. Sets used to pick the settings are kept apart from the sets used to measure accuracy, and the evaluation script hides the second group by default. The prototype's tests run in CI (ADR-013).
 
 Designed, not built yet (V0.2):
 - Reliable delivery between two devices. The Watch keeps each set and recording until the phone confirms it is saved, and resends otherwise (at-least-once delivery). Resends are idempotent: the phone ignores set IDs it has already received and never overwrites a saved recording. Messages carry a type and a version, and an unrecognised message is never confirmed, so the Watch keeps the data until the phone app is updated (ADR-015, ADR-022).
 
 Planned (V0.2):
-- A rep detector prototyped in Python, then written in Swift and checked by regression tests against about 10 committed recordings (ADR-013).
+- The rep detector in Swift, ported from the Python prototype and checked by regression tests against about 10 committed recordings (ADR-013).
 
 ## How it's built
 
@@ -83,10 +102,11 @@ Built:
 - Swift Testing unit tests; GitHub Actions CI on pull requests and pushes to main
 - Persistence: versioned JSON files with atomic writes, behind a storage interface (repository pattern)
 - watchOS app: CoreMotion for motion data, HealthKit (`HKWorkoutSession`) to keep recording with the wrist down
+- Python and NumPy for the rep-counting prototype, Matplotlib for its charts
 
 Planned:
 - WatchConnectivity (V0.2)
-- Python for prototyping the rep detector (V0.2); Core ML, Create ML and scikit-learn for rep-quality models (V0.3)
+- Core ML, Create ML and scikit-learn for rep-quality models (V0.3)
 
 ## Getting started
 
@@ -113,6 +133,7 @@ EpochLifts/            iOS app: views and ViewModels
 EpochLiftsWatch/       watchOS companion app: records and labels each set's motion
 EpochLiftsTests/       App tests: ViewModel, wiring and formatting (run in the iOS simulator)
 WorkoutCore/           Shared Swift package: models, persistence, rep counting, input parsing; rep detection (planned)
+prototype/             Python: recording reader, rep-counting prototype and its evaluation
 docs/                  Design notes and decision records
 ```
 
