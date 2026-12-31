@@ -73,3 +73,20 @@ jobs:
             -project EpochLifts.xcodeproj \
             -scheme EpochLifts \
             -destination "id=$SIM_ID"
+
+  python-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      # Pinned by commit, which can't be moved to other code the way a tag can.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # --locked fails if uv.lock is out of date instead of quietly updating it.
+      - name: Test Python prototype
+        working-directory: prototype
+        run: uv run --locked python -m unittest
