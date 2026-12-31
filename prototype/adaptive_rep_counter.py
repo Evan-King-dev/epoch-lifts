@@ -72,7 +72,7 @@ def count_press_reps(samples, settings=SETTINGS):
     if rate is None:
         return RepCount(no_count_reason=NoCountReason.TOO_SHORT)
 
-    start, end = _steady_stretch(samples, rate, settings)
+    start, end = steady_stretch(samples, rate, settings)
     if end - start < settings.min_rep_seconds * rate:
         return RepCount(no_count_reason=NoCountReason.TOO_SHORT)
 
@@ -192,7 +192,7 @@ def _match(signal, shift):
     return np.dot(earlier, later) / size if size > 0 else 0.0
 
 
-def _steady_stretch(samples, sample_rate, settings):
+def steady_stretch(samples, sample_rate, settings):
     """Returns (start, end) of the longest time the forearm held its usual direction, trimmed.
 
     Most of a press recording is the set, so the median direction is the one used for pressing.
