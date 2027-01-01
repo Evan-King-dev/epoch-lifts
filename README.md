@@ -9,7 +9,7 @@ An iPhone workout tracker I built and train with, and an Apple Watch app that re
 - **In use:** v0.1.3 is on TestFlight, and it's what I log my own workouts with.
 - **Tested:** more than 500 Swift unit tests, plus Python tests for the rep counter. CI runs all of them on every pull request.
 - **Measured:** the rep counter got 7 of 8 bench press sets exactly right on recordings it wasn't tuned on. My first version got 0 of 8.
-- **Documented:** 22 design decisions, each with the alternatives I considered and the trade-offs.
+- **Documented:** 22 design decisions, with the reasoning behind each and, for most, the alternatives I considered.
 
 **Stack:** Swift 6, SwiftUI, watchOS, CoreMotion, Python, NumPy, GitHub Actions
 
