@@ -2,141 +2,113 @@
 
 [![CI](https://github.com/Evan-King-dev/epoch-lifts/actions/workflows/ci.yml/badge.svg)](https://github.com/Evan-King-dev/epoch-lifts/actions/workflows/ci.yml)
 
-A workout tracker for iPhone, built solo as a portfolio project and used for real training. The released version (v0.1.3, on TestFlight) logs workouts on the device, with versioned storage that protects saved data across releases, interface-based design and CI on every pull request. Next is Apple Watch rep counting from motion data, then per-rep feedback from small on-device ML models.
+An iPhone workout tracker I built and train with, and an Apple Watch app that records wrist motion so software can count the reps for me.
 
-## Why this project
+<!-- DEMO: replace this comment with the demo images once they exist -->
 
-This started as a portfolio project, but it's also the app I train with, so its bugs and missing features show up at the gym before anyone else sees them. Typing in every rep gets tedious, and a lot of people stop logging because of it. I want the Watch to count reps and the motion data to say something useful about each one. I'm also using it to practise engineering that course projects rarely need: keeping user data safe across releases, designing for parts that don't exist yet, syncing two devices that are often out of reach of each other, and turning noisy sensor data into tested code.
+- **In use:** v0.1.3 is on TestFlight, and it's what I log my own workouts with.
+- **Tested:** more than 500 Swift unit tests, plus Python tests for the rep counter. CI runs all of them on every pull request.
+- **Measured:** the rep counter got 7 of 8 bench press sets exactly right on recordings it wasn't tuned on. My first version got 0 of 8.
+- **Documented:** 22 design decisions, each with the alternatives I considered and the trade-offs.
 
-## Features
-
-Working now (v0.1.3 on TestFlight):
-- Manual workout logging: exercises, sets, reps, weight, history
-- Edit a saved set's weight and reps
-- Rest timer that starts when a set is saved
-- Custom exercises: create, rename, archive and restore
-- Workout templates: create one from scratch or from a past workout, start a workout from it, edit or delete it, set rest per exercise
-- Exercise history: past sessions, "last time" while logging, heaviest set and most reps
-
-Next, V0.2 (Apple Watch):
-- Raw motion recording on the Watch, labelled with the real rep count after each set (built, not in a release yet)
-- Sending recordings to the phone, and replay for testing and ML datasets
-- Rep counting from wrist motion (Python prototype built, [results below](#counting-reps-from-motion); not in the Watch app yet)
-- Range-of-motion validation, so partial reps don't count
-
-Later:
-- CSV/JSON export (after V0.2)
-- Per-rep feedback: tempo, consistency, velocity loss as a fatigue measure (V0.3)
-- Personal ML rep-quality models trained on the developer's own motion data (V0.3)
-
-The UI is deliberately unstyled (standard `Form`, `List` and `Button`) until every functional feature planned for v1 is built.
-
-Versions and planned features are in [docs/ROADMAP.md](docs/ROADMAP.md).
+**Stack:** Swift 6, SwiftUI, watchOS, CoreMotion, Python, NumPy, GitHub Actions
 
 ## Counting reps from motion
 
-The Watch app records a set's motion, and a Python prototype counts the reps from the recording. It cuts off the movement before and after the set, filters out the shaking, works out how long one rep takes, then counts the peaks that are tall enough and far enough apart for that set.
+I lose count of my reps, so I wanted the Watch to do it. The Watch app records motion 100 times a second during a set, and a Python prototype counts the reps from the recording.
 
 ![Two charts of one bench press set. The top shows raw acceleration, with the parts before and after the set shaded. The bottom shows the filtered signal with 11 counted peaks numbered.](docs/images/rep-counter.png)
 
-*An 11-rep bench press set, counted correctly. This set was used for tuning, so it shows how the counter works, not how accurate it is.*
+*One 11-rep bench press set. Top: what the Watch recorded. Bottom: after filtering, with each counted rep numbered.*
 
-Results on sets that were not used for tuning:
+For a press, the counter:
+
+1. Uses gravity to find when the forearm is in its lifting position, and ignores everything else.
+2. Filters out the shaking with a Butterworth low-pass filter, run forwards and backwards so peaks don't shift in time.
+3. Uses autocorrelation to work out how long one rep takes in this set.
+4. Counts the peaks that are tall enough and far enough apart for this set.
+
+Curls, pushdowns and raises rotate the forearm, so those are counted from its angle instead.
+
+**Results on sets that were not used for tuning:**
 
 | Sets | Counter | Exact | Within one rep |
 |---|---|---|---|
-| 8 bench press | First version, fixed thresholds | 0 of 8 | 1 of 8 |
-| 8 bench press | Adapts to each set | 7 of 8 | 8 of 8 |
-| 3 others: curl, pushdown, lateral raise | Adapts to each set | 3 of 3 | 3 of 3 |
+| 8 bench press | First version: fixed thresholds | 0 of 8 | 1 of 8 |
+| 8 bench press | Current version: adapts to each set | **7 of 8** | **8 of 8** |
+| 3 others: curl, pushdown, lateral raise | Current version | 3 of 3 | 3 of 3 |
 
-This is a small test: one lifter on one day. The counter runs in Python on a Mac and isn't in the Watch app yet; the Swift version is next.
+The first version failed because its thresholds were too high for real lifting. The current one works out its limits from each set, so a light set and a heavy set are judged on their own terms.
 
-## Design decisions
+This is a small test: one lifter on one day. The set pictured above was used for tuning. The counter runs in Python and isn't in the Watch app yet; the Swift version is next. The code is in [`prototype/`](prototype/).
 
-Each decision is an ADR in [docs/DESIGN.md](docs/DESIGN.md), with the alternatives considered and the trade-offs accepted.
+## Engineering highlights
 
-Built:
-- Interface-based design and dependency injection. Rep counting, storage and rest alerts sit behind interfaces (`RepCountingService`, `WorkoutStorage`, `RestAlert`) that are passed in through initializers and wired in one composition root. Manual counting uses `RepCountingService` today, and the Watch and replay counters will plug into the same interface with no UI changes (ADR-009).
-- Schema versioning and data integrity. Each saved JSON file carries a `formatVersion`. A corrupt file, or one written by a newer version, is rejected and left untouched, and saving turns off for that file only, so a bad read never overwrites saved history. Writes are atomic. Each of the three files has `corruptFileThrowsAndIsLeftUnchanged`, `newerFormatVersionThrowsAndIsLeftUnchanged` and `failedSaveLeavesOldFileUnchanged` tests (ADR-008).
-- Derived data instead of caches. Personal records and exercise history are computed from saved sets each time they are shown, so an edit or delete can't leave a stale record (`recordsUpdateAfterAnEdit`, `recordsAndSessionsUpdateAfterADelete`; ADR-021).
-- A documented binary format for sensor recordings: a length-prefixed JSON header, then little-endian Float32 samples. The reader rejects damaged files and files from newer versions rather than guessing. A committed golden file with known bit patterns fails a test on any accidental format change, and a separate Python reader checks the same file independently of the Swift code. The Watch app records these files during a set (ADR-017).
-- A rep counter prototyped in Python before it is written in Swift. Sets used to pick the settings are kept apart from the sets used to measure accuracy, and the evaluation script hides the second group by default. The prototype's tests run in CI (ADR-013).
+- **A bad file can't wipe your history.** Saved files are versioned and written atomically. If one is damaged or came from a newer version of the app, it's left untouched and saving turns off for that file only. ([ADR-008](docs/DESIGN.md#adr-008-workout-storage-protocol-with-a-json-file))
+- **The app doesn't know where reps come from.** Counting, storage and alerts sit behind interfaces that are passed in, so tests can use fakes, and the Watch counter is designed to plug in without UI changes. ([ADR-009](docs/DESIGN.md#adr-009-one-protocol-for-all-rep-sources))
+- **Swift writes the recordings, Python reads them.** They share a documented binary format. Both are tested against the same reference file, so an accidental format change fails a test. ([ADR-017](docs/DESIGN.md#adr-017-binary-recording-files-with-a-json-header))
+- **Personal records can't go stale.** They're worked out from saved sets each time, never stored. ([ADR-021](docs/DESIGN.md#adr-021-exercise-stats-are-derived-never-stored))
 
-Designed, not built yet (V0.2):
-- Reliable delivery between two devices. The Watch keeps each set and recording until the phone confirms it is saved, and resends otherwise (at-least-once delivery). Resends are idempotent: the phone ignores set IDs it has already received and never overwrites a saved recording. Messages carry a type and a version, and an unrecognised message is never confirmed, so the Watch keeps the data until the phone app is updated (ADR-015, ADR-022).
+## What works today
 
-Planned (V0.2):
-- The rep detector in Swift, ported from the Python prototype and checked by regression tests against about 10 committed recordings (ADR-013).
+| | Status |
+|---|---|
+| Log workouts, edit sets, rest timer, templates, custom exercises, exercise history | On TestFlight (v0.1.3) |
+| Record motion on the Watch and label each set with its real rep count | Built, not released yet |
+| Count reps from a recording | Python prototype |
+| Send recordings from the Watch to the phone | Designed |
+| Count reps on the Watch itself | Planned |
+| Feedback on each rep, such as tempo and fatigue | Planned |
 
-## How it's built
+The screens use standard iOS controls for now. Visual design comes after the planned features work. Versions and plans are in the [roadmap](docs/ROADMAP.md).
 
-- Every change goes through a feature branch and a pull request. GitHub Actions runs the app tests (iOS simulator) and the package tests (macOS) on each one, and `main` only accepts pull requests that pass.
-- Risky code is tested first: the saved format, failure paths (an unreadable file, a failed save, a file from a newer version) and the rules behind them. ViewModel tests use fakes such as `FakeRepCounter`, `FailingWorkoutStorage` and `TestClock` instead of real storage, sensors or time; storage tests use real temporary files. `AppWiringTests` checks that one unreadable file doesn't affect the others, for example `unreadableExercisesFileDoesNotAffectWorkouts`.
-- Logic with no UI lives in a separate package (`WorkoutCore`), so most tests run on the Mac without a simulator.
-- Releases are semantic-version tags on `main` (`v0.1.0` to `v0.1.3`), each shipped as a TestFlight build.
-- Hard-to-reverse decisions are recorded as ADRs before or while they are built: 22 so far, 6 of them still proposed.
+## How it fits together
 
-## Architecture
-
-```
-Views  →  ViewModels  →  Services / Persistence  →  Models
-```
-
-- MVVM, with dependencies pointing one way only. ViewModels never import SwiftUI.
-- Real implementations are created in one place, the composition root in `EpochLiftsApp.swift`, so a new rep source or storage backend needs no changes to views or ViewModels. Tests and previews pass fakes instead.
-- `WorkoutCore`, a local Swift package, holds the models, persistence, rep counting and input parsing, so the iOS and watchOS apps share them. The rep detector will live there too. Its tests run on the Mac with `swift test`.
-- Planned for V0.2: after each set, rep detection runs on the Watch over the whole recording and sends a small count message to the phone. The raw ~100 Hz motion recording transfers separately.
-
-```
-Watch                                            iPhone
-CoreMotion ~100 Hz
-  → rep detection after the set (WorkoutCore)
-  → RepEvents ────── tiny message at Finish ────▶ WatchRepCounter → ViewModel → UI
-  → raw recording ── file transfer after set ───▶ saved for replay tests + ML
+```mermaid
+flowchart LR
+    subgraph Phone["iPhone app"]
+        V[Views] --> VM[ViewModels] --> C[WorkoutCore]
+        C --> F[(Versioned JSON files)]
+    end
+    subgraph Watch["Watch app"]
+        M[Motion sensors, 100 Hz] --> R[Set recorder] --> B[(Binary recording)]
+    end
+    B --> P[Python prototype] --> N[Rep count]
+    B -. designed .-> Phone
 ```
 
-## Tech stack
+- `WorkoutCore` is a shared Swift package with the models, storage and rules. Both apps use it, and its tests run on a Mac without a simulator.
+- Dependencies point one way, and the real storage and counter are created in one place.
+- Every change goes through a pull request, and `main` only accepts ones that pass CI.
 
-Built:
-- Swift 6 with strict concurrency (data races are compile errors), SwiftUI, `async`/`await`, `AsyncStream`
-- Swift Testing unit tests; GitHub Actions CI on pull requests and pushes to main
-- Persistence: versioned JSON files with atomic writes, behind a storage interface (repository pattern)
-- watchOS app: CoreMotion for motion data, HealthKit (`HKWorkoutSession`) to keep recording with the wrist down
-- Python and NumPy for the rep-counting prototype, Matplotlib for its charts
+Every design decision is in [docs/DESIGN.md](docs/DESIGN.md).
 
-Planned:
-- WatchConnectivity (V0.2)
-- Core ML, Create ML and scikit-learn for rep-quality models (V0.3)
+## Run it
 
-## Getting started
+You need Xcode 27.2 or later. The minimum iOS version is 17.
 
-Requirements:
-- Xcode 27.2 or later (the project uses Xcode's JSON `.xcproj` project format)
-- iOS device or simulator, minimum iOS version 17.0
-- Apple Watch: required for motion features once V0.2 lands; the simulators don't provide real motion data
-
-Run:
 ```bash
 git clone https://github.com/Evan-King-dev/epoch-lifts.git
 cd epoch-lifts
 open EpochLifts.xcodeproj
 ```
-Then build and run with ⌘R, and run the app tests with ⌘U. The `WorkoutCore` package tests run separately on the Mac:
+
+Press ⌘R to run the app and ⌘U to run its tests. The other tests run from the command line, and the Python ones need [uv](https://docs.astral.sh/uv/):
+
 ```bash
-cd WorkoutCore && swift test
+(cd WorkoutCore && swift test)
+(cd prototype && uv run python -m unittest)
 ```
 
-## Project structure
-
-```
-EpochLifts/            iOS app: views and ViewModels
-EpochLiftsWatch/       watchOS companion app: records and labels each set's motion
-EpochLiftsTests/       App tests: ViewModel, wiring and formatting (run in the iOS simulator)
-WorkoutCore/           Shared Swift package: models, persistence, rep counting, input parsing; rep detection (planned)
-prototype/             Python: recording reader, rep-counting prototype and its evaluation
-docs/                  Design notes and decision records
-```
+| Folder | What's in it |
+|---|---|
+| `EpochLifts/` | iPhone app: views and ViewModels |
+| `EpochLiftsWatch/` | Watch app: records and labels each set |
+| `WorkoutCore/` | Shared Swift package: models, storage, rules, recording format |
+| `EpochLiftsTests/` | iPhone app tests |
+| `prototype/` | Python: recording reader, rep counter and its evaluation |
+| `docs/` | Design decisions and roadmap |
 
 ## License
 
-© 2026 Evan King. All rights reserved. Code shared for portfolio viewing.
+© 2027 Evan King. All rights reserved. Code shared for portfolio viewing.
