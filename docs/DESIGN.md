@@ -6,7 +6,7 @@ How Epoch Lifts is built and why. Each decision is recorded as an Architecture D
 
 | ADR | Decision | Status |
 |---|---|---|
-| [001](#adr-001-apple-watch-as-the-motion-sensor) | The Apple Watch is the motion sensor | Implemented |
+| [001](#adr-001-apple-watch-as-the-motion-sensor) | The Apple Watch is the motion sensor | Partly built (V0.2) |
 | [002](#adr-002-mvvm) | MVVM where a screen has state and logic | Implemented |
 | [003](#adr-003-observable-swift-6-and-asyncstream) | `@Observable`, Swift 6 strict concurrency and `AsyncStream` from the start | Implemented |
 | [004](#adr-004-iphone-only-ios-17-minimum) | iPhone only, iOS 17 minimum | Implemented |
@@ -69,7 +69,7 @@ Dependencies are passed in through `init`. Real implementations are created in o
 
 #### ADR-001: Apple Watch as the motion sensor
 
-**Status:** Implemented
+**Status:** Partly built (V0.2)
 
 **Context:** Options for the motion source:
 
@@ -81,7 +81,7 @@ Dependencies are passed in through `init`. Real implementations are created in o
 | Raw data access | Depends on vendor | Full | Full |
 | Phone free during a set | Yes | No | Yes |
 
-**Decision:** Apple Watch.
+**Decision:** Apple Watch. The Watch app and its motion recording are built; WatchConnectivity is not.
 
 **Consequences:**
 - Requires a watchOS target, `HKWorkoutSession` (keeps sensors running when the wrist is lowered) and WatchConnectivity.
@@ -533,11 +533,12 @@ Exercise catalogue:
 
 #### ADR-022: Recording transfer and storage
 
-**Status:** Partly built (V0.2). Recording and labelling on the Watch are built; the transfer to the phone is not.
+**Status:** Partly built (V0.2)
 
 **Context:** Recordings are the test fixtures and the ML dataset, and a lost one can't be recorded again. `transferFile` is queued, the phone app may not be running, and the system deletes a received file as soon as the receive callback returns. In stage 1 the Watch app only records and labels sets; it doesn't log them.
 
-**Decision:**
+**Decision:** Recording and labelling on the Watch are built; the transfer to the phone is not.
+
 - One `HKWorkoutSession` runs for the whole gym visit, so the app stays in front and motion keeps flowing with the wrist down. Nothing is saved to Health. CoreMotion updates start and stop with each set.
 - A visit starts and ends with buttons (Start Visit, End Visit), so the session is running before the first set and the permission prompt never interrupts one. If permission is denied or the session is lost, the visit stays open with a message and sets can still be recorded. A set in progress when the session is lost is saved immediately, since watchOS can then suspend or close the app.
 - The exercise is picked from the built-in catalogue before Start. After Finish, the true rep count is entered with the crown, before the detected count is shown so it can't anchor the entry, with an optional "messy set" flag for anything outside a normal set (a bumped machine, a seat adjusted mid-set, Finish pressed late). Skip leaves the count empty.
