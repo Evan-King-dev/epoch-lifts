@@ -72,3 +72,6 @@ __pycache__/
 # Recordings and their labels stay out of the public repo (ADR-013)
 prototype/**/*.bin
 prototype/**/*.labels.json
+
+# What show_pipeline.py writes: decoded recordings, so private like the recordings themselves
+prototype/pipeline-output/

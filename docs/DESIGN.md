@@ -1,10 +1,12 @@
 # Epoch Lifts: Design and Decisions
 
-How Epoch Lifts is built and why. Each decision is recorded as an Architecture Decision Record (ADR) with its context, decision, alternatives and consequences. An ADR's status is Proposed, Accepted (not built yet) or Implemented, with the version it belongs to while it isn't built. Numbers are permanent; the next free one is ADR-023. Versions and planned features are in [ROADMAP.md](ROADMAP.md).
+How Epoch Lifts is built and why. Each decision is recorded as an Architecture Decision Record (ADR) with its context, decision, alternatives and consequences. An ADR's status is Proposed, Accepted (not built yet), Partly built or Implemented, with the version it belongs to until it is fully built. Numbers are permanent; the next free one is ADR-023. Versions and planned features are in [ROADMAP.md](ROADMAP.md).
+
+**Start here:** [ADR-008](#adr-008-workout-storage-protocol-with-a-json-file) (a bad file can't wipe saved history), [ADR-009](#adr-009-one-protocol-for-all-rep-sources) (one interface for every source of reps) and [ADR-012](#adr-012-rep-detection-on-the-watch-after-the-set) (count after the set, not during it).
 
 | ADR | Decision | Status |
 |---|---|---|
-| [001](#adr-001-apple-watch-as-the-motion-sensor) | The Apple Watch is the motion sensor | Accepted (not built yet, V0.2) |
+| [001](#adr-001-apple-watch-as-the-motion-sensor) | The Apple Watch is the motion sensor | Partly built (V0.2) |
 | [002](#adr-002-mvvm) | MVVM where a screen has state and logic | Implemented |
 | [003](#adr-003-observable-swift-6-and-asyncstream) | `@Observable`, Swift 6 strict concurrency and `AsyncStream` from the start | Implemented |
 | [004](#adr-004-iphone-only-ios-17-minimum) | iPhone only, iOS 17 minimum | Implemented |
@@ -15,8 +17,8 @@ How Epoch Lifts is built and why. Each decision is recorded as an Architecture D
 | [009](#adr-009-one-protocol-for-all-rep-sources) | Every rep source implements `RepCountingService` | Implemented |
 | [010](#adr-010-rep-events-carry-metrics) | Rep events carry optional per-rep metrics | Implemented |
 | [011](#adr-011-workout-viewmodel-and-set-input) | Set flow in `WorkoutViewModel`; parsing and history rules in `WorkoutCore` | Implemented |
-| [012](#adr-012-rep-detection-on-the-watch-after-the-set) | Rep detection runs once on the Watch, after the set, over the whole recording | Proposed (V0.2) |
-| [013](#adr-013-fixture-tests-python-prototype-and-replay-counter) | The detector is prototyped in Python and checked in Swift against recorded fixtures | Accepted (not built yet, V0.2) |
+| [012](#adr-012-rep-detection-on-the-watch-after-the-set) | Rep detection runs once on the Watch, after the set, over the whole recording | Accepted (not built yet, V0.2) |
+| [013](#adr-013-fixture-tests-python-prototype-and-replay-counter) | The detector is prototyped in Python and checked in Swift against recorded fixtures | Partly built (V0.2) |
 | [014](#adr-014-signal-processing-for-counting-ml-for-quality) | Signal processing counts reps; small personal ML models judge rep quality | Proposed (V0.3) |
 | [015](#adr-015-the-phone-owns-workout-history) | The phone owns workout history; the Watch keeps only undelivered sets | Proposed (V0.2) |
 | [016](#adr-016-rep-counter-chosen-per-set) | The composition root picks the rep counter for each set | Proposed (V0.2) |
@@ -25,7 +27,7 @@ How Epoch Lifts is built and why. Each decision is recorded as an Architecture D
 | [019](#adr-019-custom-exercises) | Custom exercises get permanent `custom-` IDs and their own file | Implemented |
 | [020](#adr-020-workout-templates) | Templates get their own file and never share IDs with workouts | Implemented |
 | [021](#adr-021-exercise-stats-are-derived-never-stored) | Exercise stats are derived from saved sets, never stored | Implemented |
-| [022](#adr-022-recording-transfer-and-storage) | The Watch keeps each recording until the phone confirms it is saved | Accepted (not built yet, V0.2) |
+| [022](#adr-022-recording-transfer-and-storage) | The Watch keeps each recording until the phone confirms it is saved | Partly built (V0.2) |
 
 ## 1. Goals and constraints
 
@@ -61,13 +63,13 @@ Views → ViewModels → Services / Persistence → Models
 
 Dependencies point one way. Models do not know about services, services do not know about views, and ViewModels do not import SwiftUI.
 
-Dependencies are passed in through `init`. Real implementations are created in one place, the composition root in `EpochLiftsApp.swift`; tests and previews pass fakes instead. There are no singletons and no dependency injection framework, so every dependency is visible in a type's initializer.
+Dependencies are passed in through `init`. Real implementations are created in one place per app, the composition root: `EpochLiftsApp.swift` on the phone and `EpochLiftsWatchApp.swift` on the Watch. Tests and previews pass fakes instead. There are no singletons and no dependency injection framework, so every dependency is visible in a type's initializer.
 
 ## 3. Decision records
 
 #### ADR-001: Apple Watch as the motion sensor
 
-**Status:** Accepted (not built yet, V0.2)
+**Status:** Partly built (V0.2)
 
 **Context:** Options for the motion source:
 
@@ -79,7 +81,7 @@ Dependencies are passed in through `init`. Real implementations are created in o
 | Raw data access | Depends on vendor | Full | Full |
 | Phone free during a set | Yes | No | Yes |
 
-**Decision:** Apple Watch.
+**Decision:** Apple Watch. The Watch app and its motion recording are built; WatchConnectivity is not.
 
 **Consequences:**
 - Requires a watchOS target, `HKWorkoutSession` (keeps sensors running when the wrist is lowered) and WatchConnectivity.
@@ -286,7 +288,7 @@ struct RepEvent: Sendable {
 
 #### ADR-012: Rep detection on the Watch, after the set
 
-**Status:** Proposed (V0.2)
+**Status:** Accepted (not built yet, V0.2)
 
 **Context:** WatchConnectivity is not built for continuous streaming at ~100 Hz: messages can be delayed, batched or dropped, and file transfers are queued. Detecting reps while they happen means deciding before a rep is over, with filters that can only look backwards.
 
@@ -294,11 +296,14 @@ struct RepEvent: Sendable {
 - Rep detection is a pure function in `WorkoutCore` from a whole recording and a `RepDetectionSettings` value (filter cutoff, minimum rep duration, thresholds, with defaults) to the detected reps. It runs once, after Finish, so it may use zero-phase (forward and backward) filtering.
 - It runs on the Watch. The Watch sends the count and its `RepEvent`s as a small message; the recording file follows separately (ADR-022). The phone can run the same function on the file later.
 - The Watch's count fills the phone's reps box, which has the final say (ADR-015). If the phone is unreachable, the Watch keeps the set and syncs later.
-- One general detector. Settings per movement pattern are added only when a fixture fails with the defaults.
+- The exercise's movement path picks the signal: forearm acceleration for presses, forearm angle for elbow bends and arm raises. No signal has been picked for the other paths yet.
+- Thresholds scale to each set. For presses, the minimum spacing between peaks comes from the set's own rep length.
 - A live count during the set may come later as a separate, display-only estimate. It never decides the saved count.
 
 **Alternatives:**
 - Live detection on the Watch, sending `RepEvent`s during the set (the earlier version of this decision): a count while lifting, but backward-looking filters only, harder to tune and test, and two code paths for the final count.
+- One general detector for every exercise (the earlier version of this decision): less code, but a press keeps the forearm at nearly the same angle, while a curl or raise shows up most clearly in that angle, so no single signal suits both.
+- Fixed thresholds and spacing: simpler, but they fail when a set is lighter, heavier, faster or slower than the ones used for tuning.
 - Detection on the phone from the transferred file: one place to run and update it, but the count waits for the file transfer, and offline sets arrive with no count.
 
 **Consequences:**
@@ -306,17 +311,19 @@ struct RepEvent: Sendable {
 - All of a set's `RepEvent`s arrive at Finish (ADR-010).
 - Per-rep metrics can be derived from a recording whenever they are needed, so the direction is that metrics are never stored in `workouts.json`. Deleting a recording then loses its metrics, so the deletion policy for recordings of logged sets is decided together with this in stage 2.
 - Detection code runs on both platforms (ADR-005).
+- Detection needs to know the exercise, and each new movement path needs its own signal and labelled recordings.
 
 #### ADR-013: Fixture tests, Python prototype and replay counter
 
-**Status:** Accepted (not built yet, V0.2)
+**Status:** Partly built (V0.2)
 
 **Context:** The simulators provide no motion data, and testing at the gym is slow. The detector is easiest to explore with plots in Python, but ships in Swift.
 
 **Decision:**
 - Regression tests call the detection function directly on recorded samples and check the result, with no counter or app involved.
 - About 10 short labelled recordings, at most 2 MB in total, are committed as fixtures under `WorkoutCore/Tests/WorkoutCoreTests/Fixtures/`. The full dataset stays outside the repository.
-- The detector is prototyped in Python first, in `prototype/` (data paths ignored by git). It uses only steps that are short to write in Swift: Butterworth biquads run forwards and backwards, simple edge padding, thresholds and a minimum spacing between peaks. No library shortcuts with hidden behaviour.
+- The detector is prototyped in Python first, in `prototype/` (data paths ignored by git). The prototype is built; the Swift detector, its fixtures and `ReplayRepCounter` are not.
+- The prototype uses only steps that are short to write in Swift: Butterworth biquads run forwards and backwards, simple edge padding, autocorrelation to find a press set's rep length, peak spacing based on that length, and thresholds scaled to the set (ADR-012). No library shortcuts with hidden behaviour.
 - Python writes each fixture's expected count and rep times. Swift tests check the count exactly and rep times within a tolerance, not the filtered signal sample by sample.
 - `ReplayRepCounter` is a thin wrapper that plays a recording through the same detection function and `RepCountingService`, for demos and work in the simulator.
 
@@ -526,11 +533,12 @@ Exercise catalogue:
 
 #### ADR-022: Recording transfer and storage
 
-**Status:** Accepted (not built yet, V0.2)
+**Status:** Partly built (V0.2)
 
 **Context:** Recordings are the test fixtures and the ML dataset, and a lost one can't be recorded again. `transferFile` is queued, the phone app may not be running, and the system deletes a received file as soon as the receive callback returns. In stage 1 the Watch app only records and labels sets; it doesn't log them.
 
-**Decision:**
+**Decision:** Recording and labelling on the Watch are built; the transfer to the phone is not.
+
 - One `HKWorkoutSession` runs for the whole gym visit, so the app stays in front and motion keeps flowing with the wrist down. Nothing is saved to Health. CoreMotion updates start and stop with each set.
 - A visit starts and ends with buttons (Start Visit, End Visit), so the session is running before the first set and the permission prompt never interrupts one. If permission is denied or the session is lost, the visit stays open with a message and sets can still be recorded. A set in progress when the session is lost is saved immediately, since watchOS can then suspend or close the app.
 - The exercise is picked from the built-in catalogue before Start. After Finish, the true rep count is entered with the crown, before the detected count is shown so it can't anchor the entry, with an optional "messy set" flag for anything outside a normal set (a bumped machine, a seat adjusted mid-set, Finish pressed late). Skip leaves the count empty.
@@ -567,9 +575,11 @@ Exercise catalogue:
 - ViewModels are tested with a fake rep counter and `InMemoryWorkoutStorage`.
 - Persistence is tested by saving and reloading data, including corrupt files, a newer `formatVersion` and failed saves, which must leave the old file untouched.
 - From V0.2, rep detection is tested by running the detection function directly on recorded motion files.
-- CI (GitHub Actions) runs the package and app tests on pull requests and pushes to main.
+- CI (GitHub Actions) runs the package, app and Python prototype tests on pull requests and pushes to main.
 
 ## 5. Build order
+
+Steps 0 to 16 are done. Step 18 has started, ahead of step 17.
 
 0. Project setup, repository, documentation
 1. Models and exercise catalogue
